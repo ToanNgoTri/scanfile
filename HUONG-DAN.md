@@ -45,8 +45,9 @@ Giữ cửa sổ đen mở trong lúc dùng; đóng nó là tắt app.
 
 1. Đặt giấy lên khay, bấm **▶ Bắt đầu scan**.
 2. Mỗi lần quét, app chia ảnh thành các **file nháp** theo ô **Gộp PDF** (chưa ghi PDF nào):
-   - **Đủ N trang → gộp 1 PDF** (mặc định N = 4): lần quét ra đúng 4 ảnh → 1 file PDF 4 trang;
-     ra số ảnh khác → **mỗi ảnh 1 file PDF**.
+   - **Mỗi N trang → 1 PDF** (mặc định N = 4): lần quét ra 4 ảnh → 1 PDF 4 trang; ra 8, 12… ảnh
+     → mỗi 4 trang 1 PDF. Số ảnh không chia hết cho N: quét 2 mặt thì **mỗi tờ (trước + sau) 1 PDF**,
+     quét 1 mặt / mặt kính thì mỗi ảnh 1 PDF. Chia chưa đúng ý thì dùng ▲ Gộp vào file trên / ✂ tách.
    - **Mỗi lần scan → 1 PDF**: cả khay thành một file.
    - **Luôn mỗi ảnh 1 PDF**.
 3. **Scan liên tục**: tích ô này rồi bấm Bắt đầu. App đọc cảm biến khay giấy: khay trống thì hiện
@@ -77,8 +78,16 @@ Giữ cửa sổ đen mở trong lúc dùng; đóng nó là tắt app.
 
 Quét xong, mỗi file hiện thành một **thẻ nháp** (theo thứ tự quét, cũ ở trên). Sửa thoải mái —
 **chưa có gì được ghi ra ổ đĩa** cho tới khi bấm **💾 Lưu thành PDF** ở đáy màn hình (hoặc **Ctrl+S**).
+Lỡ tay (xoá nhầm, tách nhầm, quét thừa…) thì bấm **↶ Hoàn tác** (Ctrl+Z), lùi quá tay thì **↷ Làm lại**
+(Ctrl+Y) — như Word. Hai nút nằm ở đầu mục Nháp và ở thanh dưới cạnh nút Lưu; lùi/tới được tới 50 bước.
+**Lưu cũng hoàn tác được**: Hoàn tác bước Lưu thì PDF vừa lưu được gỡ, các file trở lại nháp (ảnh lấy lại
+từ chính PDF, nên app vẫn không phải giữ ảnh). Đừng sửa/đổi tên PDF bằng tay nếu còn muốn hoàn tác. Sau mỗi lượt quét, dòng thông báo cho biết app đã chia PDF thế nào và vì sao.
+
+Góc trên màn hình có chữ **bản …** = lúc đóng gói bản đang chạy — báo lỗi thì chụp kèm chỗ này.
 
 **Tên file** (dòng ✎): file vừa quét được chọn sẵn ô tên — gõ luôn, **Enter**. Không cần gõ `.pdf`.
+**Tab** sang ô tên của file kế tiếp (đã bôi đen sẵn, gõ đè luôn), **Shift+Tab** lên file trên — tên vừa gõ
+được lưu ngay khi rời ô.
 Tên trùng hoặc có ký tự `\ / : * ? " < > |` báo đỏ ngay.
 
 **Thư mục con của con** (dòng 📁, ngay dưới tên): PDF sẽ lưu vào thư mục này bên trong thư mục con.
@@ -131,6 +140,8 @@ D:\Scan\Ho so A\
 |---|---|
 | Danh sách máy scan trống | Kiểm cáp/nguồn, cài lại driver TWAIN Canon, bấm ↻ |
 | "Không quét được trang nào" | Khay trống hoặc giấy chưa vào hẳn khay |
+| Đang quét thì báo lỗi (kẹt giấy…) | Các trang đã quét được giữ lại thành 1 file nháp — xử lý máy, đặt các tờ **chưa** quét rồi bấm "📠 Scan tiếp vào file này" |
+| Quét mặt kính bị mất mép giấy | Đặt giấy úp xuống, đẩy sát vào góc có mũi tên trên mặt kính |
 | "Chưa có NAPS2" | Gói bị thiếu `tools\naps2` — đóng gói lại, hoặc cài NAPS2 từ naps2.com |
 | Cổng 3100 bị chiếm | Tạo file `.env.local` cạnh `chay.bat`, ghi `PORT=3200` |
 | Hết giấy mà vẫn ghi "Đang quét" mãi | Bấm **✓ Xong** (giữ các trang đã quét). Nếu lặp lại: gửi file `nhat-ky-scan.txt` (cạnh `chay.bat`) cho người hỗ trợ |

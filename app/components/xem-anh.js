@@ -100,7 +100,7 @@ export default function XemAnh({ thuMuc, tl, batDau, onDong, onXoay }) {
   const nut = 'rounded-md bg-neutral-800/90 px-3 py-1.5 text-sm text-white hover:bg-neutral-700 disabled:opacity-30'
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-neutral-950">
+    <div className="fixed inset-0 z-50 flex flex-col bg-neutral-950" role="dialog" aria-modal="true">
       {/* thanh trên */}
       <div className="flex flex-wrap items-center gap-2 px-4 py-2 text-sm text-neutral-200">
         <span className="mr-auto truncate">

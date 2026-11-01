@@ -154,6 +154,7 @@ export function TheNhap({
 
   return (
     <div
+      data-nhap
       className={`rounded-xl border p-3 transition-colors ${
         thongBao ? 'border-red-600/70 bg-red-950/10' : laMoi ? 'border-sky-600/70 bg-sky-950/20' : 'border-neutral-800 bg-neutral-900/40'
       }`}
@@ -248,6 +249,8 @@ export function TheNhap({
             onLuu={(v) => luuO({ hanhDong: 'doi-ten', id: tl.id, ten: v })}
             className="min-w-0 flex-1 bg-transparent px-2 py-2 text-base font-medium outline-none"
             aria-label="Tên file PDF"
+            data-o-ten
+            title="Tab / Shift+Tab: sang ô tên của file dưới / trên"
           />
           <span className="pr-3 text-sm text-neutral-500">.pdf</span>
         </div>
@@ -376,11 +379,9 @@ export function DongDaLuu({ tl, thuMuc, tenCon, onThaoTac }) {
         <button className={nut} onClick={() => onThaoTac({ hanhDong: 'mo', id: tl.id })}>
           Hiện trong thư mục
         </button>
-        {tl.anh.length > 0 && (
-          <button className={nut} onClick={() => onThaoTac({ hanhDong: 'sua-lai', id: tl.id })} title="Đưa về nháp để đổi tên, chuyển trang… rồi Lưu lại">
-            Sửa lại
-          </button>
-        )}
+        <button className={nut} onClick={() => onThaoTac({ hanhDong: 'sua-lai', id: tl.id })} title="Đưa về nháp để đổi tên, chuyển trang… rồi Lưu lại">
+          Sửa lại
+        </button>
       </div>
     </div>
   )

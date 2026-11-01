@@ -5,6 +5,31 @@ import { chuanThuMuc2, CO_ANH, DongDaLuu, TheNhap } from './the-tai-lieu'
 import XemAnh from './xem-anh'
 import { moTaLoiMay } from '@/lib/loi-may'
 
+const HT_TRONG = { so: 0, moTa: '', soLamLai: 0, moTaLamLai: '' }
+
+/**
+ * Tab / Shift+Tab trong vùng nháp: nhảy thẳng tới ô TÊN của file nháp kế tiếp /
+ * phía trên (vòng lại khi hết), bôi đen sẵn để gõ đè — khỏi Tab qua hàng chục nút
+ * ▲◀▶▼ của từng trang. Rời ô tên = tên được lưu như khi bấm Enter.
+ * Đang ở ô cấu hình phía trên hoặc đang xem ảnh to thì Tab chạy như thường.
+ */
+function diOTen(e) {
+  const ds = [...document.querySelectorAll('input[data-o-ten]')]
+  if (!ds.length) return
+  const el = document.activeElement
+  if (el?.closest?.('[role="dialog"]')) return
+  const the = el?.closest?.('[data-nhap]')
+  if (el && el !== document.body && !the) return
+  e.preventDefault()
+  let i = ds.indexOf(el)
+  if (i < 0 && the) i = ds.indexOf(the.querySelector('input[data-o-ten]'))
+  const k = i < 0 ? (e.shiftKey ? ds.length - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + ds.length) % ds.length
+  const o = ds[k]
+  o.focus({ preventScroll: true })
+  o.select()
+  o.scrollIntoView({ block: 'center', behavior: 'smooth' })
+}
+
 async function goiApi(url, opts = {}) {
   const r = await fetch(url, {
     ...opts,
@@ -36,6 +61,8 @@ export default function ManHinhScan() {
   const [tt, setTt] = useState(null)
   const [may, setMay] = useState({ dang: true, thietBi: [] })
   const [taiLieu, setTaiLieu] = useState([])
+  // { so, moTa }: số bước hoàn tác được + tên bước gần nhất
+  const [hoanTac, setHoanTac] = useState(HT_TRONG)
   const [moi, setMoi] = useState(() => new Set())
   const [dangScan, setDangScan] = useState(false)
   const [lienTuc, setLienTuc] = useState(false)
@@ -106,11 +133,17 @@ export default function ManHinhScan() {
   }, [ch])
 
   const napTaiLieu = useCallback(async (thuMuc) => {
-    if (!thuMuc) return setTaiLieu([])
+    if (!thuMuc) {
+      setHoanTac(HT_TRONG)
+      return setTaiLieu([])
+    }
     try {
-      setTaiLieu((await goiApi(`/api/tai-lieu?thuMuc=${encodeURIComponent(thuMuc)}`)).taiLieu)
+      const r = await goiApi(`/api/tai-lieu?thuMuc=${encodeURIComponent(thuMuc)}`)
+      setTaiLieu(r.taiLieu)
+      setHoanTac(r.hoanTac ?? HT_TRONG)
     } catch {
       setTaiLieu([])
+      setHoanTac(HT_TRONG)
     }
   }, [])
 
@@ -173,6 +206,16 @@ export default function ManHinhScan() {
       })
       return r
     }
+    if (r.soTrang && r.loi) {
+      // lỗi giữa chừng: server đã giữ các trang quét được thành nháp → hiện ra, báo lỗi, dừng
+      setMoi(new Set(r.noiVao ? [r.noiVao.id] : r.moi.map((t) => t.id)))
+      await napThuMuc(ch.thuMucGoc, ch.thuMucCon)
+      const ten = r.noiVao?.ten ?? r.moi[0]?.ten
+      throw new Error(
+        `${r.loi}\n\nĐã giữ ${r.soTrang} trang quét được trước khi lỗi trong file nháp "${ten}" (viền xanh). ` +
+          'Không cần quét lại từ đầu: xử lý máy xong, đặt các tờ CHƯA quét vào rồi bấm "📠 Scan tiếp vào file này" ở file đó.',
+      )
+    }
     if (r.soTrang && r.noiVao) {
       setMoi(new Set([r.noiVao.id]))
       await napThuMuc(ch.thuMucGoc, ch.thuMucCon)
@@ -181,7 +224,9 @@ export default function ManHinhScan() {
       setMoi(new Set(r.moi.map((t) => t.id)))
       await napThuMuc(ch.thuMucGoc, ch.thuMucCon)
       const kieu = r.moi.length === 1 && r.soTrang > 1 ? 'gộp thành 1 file nháp' : `${r.moi.length} file nháp`
-      setThongBao({ text: `Đã quét ${r.soTrang} trang → ${kieu}. Sửa xong bấm Lưu để ghi PDF.` })
+      setThongBao({
+        text: `Đã quét ${r.soTrang} trang → ${kieu}${r.cachChia ? ` (${r.cachChia})` : ''}. Sửa xong bấm Lưu để ghi PDF.`,
+      })
     }
     return r
   }
@@ -430,8 +475,15 @@ export default function ManHinhScan() {
     try {
       const r = await goiApi('/api/tai-lieu', { method: 'POST', body: { thuMuc: tt.duongDan, ...body } })
       setTaiLieu(r.taiLieu)
+      setHoanTac(r.hoanTac ?? HT_TRONG)
       if (body.id) setLoiLuu(({ [body.id]: _, ...con }) => con)
       if (body.hanhDong === 'sua-lai') setThongBao({ text: 'Đã đưa về nháp — sửa xong bấm Lưu.' })
+      if (body.hanhDong === 'hoan-tac' || body.hanhDong === 'lam-lai') {
+        setLoiLuu({})
+        setThongBao({ text: `${body.hanhDong === 'hoan-tac' ? 'Đã hoàn tác' : 'Đã làm lại'}: ${r.hoanTacBuoc}.` })
+        // bước Lưu ghi/gỡ PDF trên ổ đĩa → số file, thư mục con của con đổi theo
+        if (/^lưu /.test(r.hoanTacBuoc)) await napThuMuc(goc, con)
+      }
       return null
     } catch (e) {
       if (!imLoi) setThongBao({ loi: true, text: e.message })
@@ -446,6 +498,7 @@ export default function ManHinhScan() {
     try {
       const r = await goiApi('/api/tai-lieu', { method: 'POST', body: { thuMuc: tt.duongDan, hanhDong: 'luu' } })
       setTaiLieu(r.taiLieu)
+      setHoanTac(r.hoanTac ?? HT_TRONG)
       setLoiLuu({})
       setMoi(new Set())
       setThongBao({ text: `Đã lưu ${r.soDaLuu} file PDF.` })
@@ -462,6 +515,46 @@ export default function ManHinhScan() {
   useEffect(() => {
     luuRef.current = luu
   })
+
+  /** huong: 'hoan-tac' (lùi 1 bước) | 'lam-lai' (tới 1 bước) — như Word */
+  const dangHoanTacRef = useRef(false)
+  async function lamHoanTac(huong = 'hoan-tac') {
+    if (dangHoanTacRef.current || dangLuuRef.current) return
+    if (!(huong === 'lam-lai' ? hoanTac.soLamLai : hoanTac.so)) return
+    dangHoanTacRef.current = true
+    try {
+      await thaoTac({ hanhDong: huong })
+    } finally {
+      dangHoanTacRef.current = false
+    }
+  }
+  const hoanTacRef = useRef(lamHoanTac)
+  useEffect(() => {
+    hoanTacRef.current = lamHoanTac
+  })
+  const coHoanTac = hoanTac.so > 0 || hoanTac.soLamLai > 0
+  const nutHoanTac = (
+    <div className="flex items-center gap-1">
+      <button
+        className="rounded-lg border border-neutral-700 px-3 py-2 text-sm text-neutral-200 hover:bg-neutral-800 disabled:opacity-40"
+        onClick={() => lamHoanTac('hoan-tac')}
+        disabled={!hoanTac.so || dangLuu}
+        title={hoanTac.so ? `Hoàn tác: ${hoanTac.moTa} (Ctrl+Z) — lùi được ${hoanTac.so} bước` : 'Không còn bước nào để hoàn tác'}
+      >
+        ↶ Hoàn tác
+      </button>
+      <button
+        className="rounded-lg border border-neutral-700 px-3 py-2 text-sm text-neutral-200 hover:bg-neutral-800 disabled:opacity-40"
+        onClick={() => lamHoanTac('lam-lai')}
+        disabled={!hoanTac.soLamLai || dangLuu}
+        title={
+          hoanTac.soLamLai ? `Làm lại: ${hoanTac.moTaLamLai} (Ctrl+Y) — tới được ${hoanTac.soLamLai} bước` : 'Không có bước nào để làm lại'
+        }
+      >
+        ↷ Làm lại
+      </button>
+    </div>
+  )
 
   // gõ tên thư mục con khi có nháp: ngừng gõ chốc lát thì đổi tên thư mục trên ổ đĩa.
   // Đang quét thì chờ quét xong — đổi tên giữa chừng là ảnh ghi vào thư mục không còn.
@@ -482,7 +575,8 @@ export default function ManHinhScan() {
     window.addEventListener('scroll', xem, { passive: true })
     return () => window.removeEventListener('scroll', xem)
   }, [])
-  // Ctrl+S = Lưu
+  // Ctrl+S = Lưu · Ctrl+Z = Hoàn tác · Ctrl+Y / Ctrl+Shift+Z = Làm lại · Tab = ô tên file kế tiếp
+  // (trừ lúc đang gõ trong ô — ở đó các phím này là của ô)
   useEffect(() => {
     const phim = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
@@ -490,6 +584,13 @@ export default function ManHinhScan() {
         document.activeElement?.blur?.()
         // chờ ô đang gõ lưu tên xong rồi mới Lưu
         setTimeout(() => luuRef.current(), 150)
+      } else if (e.key === 'Tab' && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        diOTen(e)
+      } else if ((e.ctrlKey || e.metaKey) && ['z', 'y'].includes(e.key.toLowerCase())) {
+        const el = document.activeElement
+        if (el && (['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName) || el.isContentEditable)) return
+        e.preventDefault()
+        hoanTacRef.current(e.key.toLowerCase() === 'y' || e.shiftKey ? 'lam-lai' : 'hoan-tac')
       }
     }
     window.addEventListener('keydown', phim)
@@ -540,6 +641,9 @@ export default function ManHinhScan() {
       <header className="flex items-baseline justify-between">
         <h1 className="text-xl font-semibold tracking-tight">
           scanFile <span className="ml-2 text-sm font-normal text-neutral-500">Canon imageFORMULA DR-F120</span>
+          <span className="ml-2 text-xs font-normal text-neutral-600" title="Thời điểm đóng gói bản đang chạy">
+            bản {process.env.NEXT_PUBLIC_BAN}
+          </span>
         </h1>
         <div className="flex items-center gap-3">
           {may.naps2 === null && ch.driver !== 'gia-lap' && (
@@ -740,7 +844,7 @@ export default function ManHinhScan() {
           <Truong nhan="Gộp PDF">
             <div className="flex items-center gap-2">
               <select className={`${o} min-w-0 flex-1`} value={ch.cachGop} onChange={sua('cachGop')} disabled={dangScan}>
-                <option value="quy-tac">Đủ N trang → gộp 1 PDF</option>
+                <option value="quy-tac">Mỗi N trang → 1 PDF</option>
                 <option value="gop-ca-lo">Mỗi lần scan → 1 PDF</option>
                 <option value="tach">Luôn mỗi ảnh 1 PDF</option>
               </select>
@@ -753,7 +857,10 @@ export default function ManHinhScan() {
                   value={ch.soTrangGop}
                   onChange={sua('soTrangGop')}
                   disabled={dangScan}
-                  title="N"
+                  title={
+                    'N = số trang của 1 bộ hồ sơ. Quét ra 4, 8, 12… trang (chia hết cho N) → mỗi N trang 1 PDF; ' +
+                    'không chia hết thì quét 2 mặt: mỗi tờ (trước + sau) 1 PDF, quét 1 mặt: mỗi trang 1 PDF'
+                  }
                 />
               )}
             </div>
@@ -841,9 +948,12 @@ export default function ManHinhScan() {
       {/* ── nháp: sửa thoải mái, chưa ghi file nào ─────────────────────── */}
       <section>
         <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-medium text-neutral-300">
-            {nhap.length ? `Nháp — ${nhap.length} file · ${trangNhap} trang, chưa lưu` : 'Không có file nháp nào.'}
-          </h2>
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="text-sm font-medium text-neutral-300">
+              {nhap.length ? `Nháp — ${nhap.length} file · ${trangNhap} trang, chưa lưu` : 'Không có file nháp nào.'}
+            </h2>
+            {coHoanTac && nutHoanTac}
+          </div>
           {nhap.length > 0 && (
             <div className="flex items-center gap-1 text-xs text-neutral-400">
               Cỡ ảnh
@@ -862,7 +972,8 @@ export default function ManHinhScan() {
         {nhap.length > 0 && (
           <p className="mb-3 text-xs text-neutral-500">
             Rê chuột vào trang để chuyển: ▲ lên file trên · ◀ ▶ đổi chỗ · ▼ xuống file dưới · ✂ tách ra file mới — hoặc kéo-thả
-            trang sang file khác. Chưa có gì được ghi ra ổ đĩa cho tới khi bấm <b className="text-neutral-300">Lưu thành PDF</b>.
+            trang sang file khác. <b className="text-neutral-300">Tab</b> / <b className="text-neutral-300">Shift+Tab</b>: sang ô
+            tên của file dưới / trên. Chưa có gì được ghi ra ổ đĩa cho tới khi bấm <b className="text-neutral-300">Lưu thành PDF</b>.
           </p>
         )}
         <div className="space-y-3">
@@ -904,24 +1015,29 @@ export default function ManHinhScan() {
       )}
 
       {/* ── thanh Lưu ─────────────────────────────────────────────────── */}
-      {nhap.length > 0 && (
+      {(nhap.length > 0 || coHoanTac) && (
         <div className="fixed inset-x-0 bottom-0 z-40 border-t border-neutral-800 bg-neutral-950/95 backdrop-blur">
           <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3">
             <span className="text-sm text-neutral-300">
-              {nhap.length} file nháp · {trangNhap} trang chưa lưu
+              {nhap.length > 0 ? `${nhap.length} file nháp · ${trangNhap} trang chưa lưu` : 'Không còn file nháp'}
               {Object.keys(trung).length > 0 && <span className="ml-2 text-red-400">· có tên trùng</span>}
             </span>
-            <button
-              className="rounded-lg bg-emerald-600 px-5 py-2.5 font-semibold text-white shadow hover:bg-emerald-500 disabled:opacity-50"
-              onClick={() => {
-                document.activeElement?.blur?.()
-                setTimeout(luu, 150)
-              }}
-              disabled={dangLuu}
-              title="Ctrl+S"
-            >
-              {dangLuu ? 'Đang lưu…' : `💾 Lưu thành PDF (${nhap.length})`}
-            </button>
+            <div className="flex items-center gap-2">
+              {nutHoanTac}
+              {nhap.length > 0 && (
+                <button
+                  className="rounded-lg bg-emerald-600 px-5 py-2.5 font-semibold text-white shadow hover:bg-emerald-500 disabled:opacity-50"
+                  onClick={() => {
+                    document.activeElement?.blur?.()
+                    setTimeout(luu, 150)
+                  }}
+                  disabled={dangLuu}
+                  title="Ctrl+S"
+                >
+                  {dangLuu ? 'Đang lưu…' : `💾 Lưu thành PDF (${nhap.length})`}
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -929,7 +1045,7 @@ export default function ManHinhScan() {
       {cuonXuong && (
         <button
           className={`fixed right-4 z-40 flex size-11 items-center justify-center rounded-full border border-neutral-700 bg-neutral-900/90 text-xl text-neutral-200 shadow-lg backdrop-blur hover:bg-neutral-800 ${
-            nhap.length > 0 ? 'bottom-20' : 'bottom-6'
+            nhap.length > 0 || coHoanTac ? 'bottom-20' : 'bottom-6'
           }`}
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
           title="Lên đầu trang"

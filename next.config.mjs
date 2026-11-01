@@ -15,6 +15,11 @@ const nextConfig = {
   outputFileTracingExcludes: {
     '/*': ['./tools/**', './dist-offline/**'],
   },
+
+  // giờ build, hiện ở góc màn hình — biết máy khách đang chạy bản nào
+  env: {
+    NEXT_PUBLIC_BAN: new Date().toLocaleString('vi-VN', { hour12: false, timeZone: 'Asia/Ho_Chi_Minh' }).replace(/:\d\d(?= )/, ''),
+  },
 }
 
 export default nextConfig
