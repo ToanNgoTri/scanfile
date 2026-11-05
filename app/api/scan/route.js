@@ -1,8 +1,8 @@
-import { mkdir, rm } from 'node:fs/promises'
+import { mkdir, readFile, rm } from 'node:fs/promises'
 import { boc } from '@/lib/api'
 import { docCauHinh } from '@/lib/cau-hinh'
 import { loDangQuet, tuanTu, tuanTuDs } from '@/lib/khoa'
-import { scan } from '@/lib/may-scan'
+import { anhXemTruoc, scan } from '@/lib/may-scan'
 import { dungPhien, LoiDaDung, phien, xongPhien } from '@/lib/may-scan/phien'
 import { ghiNhatKy } from '@/lib/nhat-ky'
 import { anhTrongLo, kiemConNhap, moTaChia, nhanLoScan, noiLoVao, taoLo, thuMucRa } from '@/lib/tai-lieu'
@@ -79,10 +79,32 @@ export const POST = boc(async (req) => {
   })
 })
 
-/** Trạng thái lượt quét đang chạy: { dang, hopThoai } — hopThoai = lỗi driver đang hiện. */
-export const GET = boc(async () =>
-  Response.json({ dang: phien.dang, hopThoai: phien.hopThoai, giay: phien.dang ? Date.now() - phien.batDau : 0 }),
-)
+/**
+ * Trạng thái lượt quét đang chạy: { dang, hopThoai, soTrang, xemTruoc } —
+ * hopThoai = lỗi driver đang hiện; soTrang = số tờ máy đã kéo xong;
+ * xemTruoc = id các trang đã quét được (xem theo thời gian thực).
+ * ?anh=<id> → ảnh của trang đó.
+ */
+export const GET = boc(async (req) => {
+  const id = new URL(req.url).searchParams.get('anh')
+  const xem = await anhXemTruoc()
+  if (id) {
+    // chỉ trả file nằm trong danh sách xem trước của lượt này — không mở đường đọc file tuỳ ý
+    const a = xem.find((x) => x.id === id)
+    const buf = a && (await readFile(/*turbopackIgnore: true*/ a.duong).catch(() => null))
+    if (!buf) return new Response('Không thấy ảnh', { status: 404 })
+    return new Response(buf, {
+      headers: { 'Content-Type': /\.png$/i.test(a.duong) ? 'image/png' : 'image/jpeg', 'Cache-Control': 'private, max-age=3600' },
+    })
+  }
+  return Response.json({
+    dang: phien.dang,
+    hopThoai: phien.hopThoai,
+    giay: phien.dang ? Date.now() - phien.batDau : 0,
+    soTrang: Math.max(phien.soTrang ?? 0, xem.length),
+    xemTruoc: xem.map((x) => x.id),
+  })
+})
 
 /** Dừng lượt quét đang chạy ngay lập tức — HUỶ, không giữ trang nào. */
 export const DELETE = boc(async () => Response.json({ daDung: dungPhien() }))

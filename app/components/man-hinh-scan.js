@@ -45,6 +45,20 @@ async function goiApi(url, opts = {}) {
   return j
 }
 
+/**
+ * Nhóm tạm các trang của lượt đang quét theo cách gộp đang chọn, để gõ tên trước:
+ * [{ dau, so, du }] — trang đầu (từ 0), số trang, đã đủ trang chưa. Lượt xong mới
+ * biết tổng số trang nên cách chia thật có thể khác (xem ganTenTam).
+ */
+function nhomTam(n, ch) {
+  if (!n) return []
+  if (ch?.cachGop === 'gop-ca-lo') return [{ dau: 0, so: n, du: false }]
+  const N = ch?.cachGop === 'tach' ? 1 : Math.max(1, Math.round(Number(ch?.soTrangGop)) || 4)
+  const ra = []
+  for (let dau = 0; dau < n; dau += N) ra.push({ dau, so: Math.min(N, n - dau), du: n - dau >= N })
+  return ra
+}
+
 const ngu = (ms) => new Promise((r) => setTimeout(r, ms))
 
 /** Chế độ liên tục: cảm biến báo trống quá lâu thế này thì vẫn quét thử (cảm biến có lúc sai). */
@@ -63,6 +77,9 @@ export default function ManHinhScan() {
   const [taiLieu, setTaiLieu] = useState([])
   // { so, moTa }: số bước hoàn tác được + tên bước gần nhất
   const [hoanTac, setHoanTac] = useState(HT_TRONG)
+  // file PDF / ảnh do máy scan hay phần mềm của hãng tạo trong thư mục con — chưa vào nháp
+  const [ngoai, setNgoai] = useState([])
+  const [dangNhap, setDangNhap] = useState(null) // rel đang đưa vào nháp, '*' = tất cả
   const [moi, setMoi] = useState(() => new Set())
   const [dangScan, setDangScan] = useState(false)
   const [lienTuc, setLienTuc] = useState(false)
@@ -72,6 +89,19 @@ export default function ManHinhScan() {
   const [dangDung, setDangDung] = useState(false)
   const [dangScanVao, setDangScanVao] = useState(null)
   const [hopThoai, setHopThoai] = useState('')
+  // lượt đang quét: các trang máy vừa kéo xong (hiện ngay, chưa chia file) + số tờ đã quét
+  const [xemTruoc, setXemTruoc] = useState([])
+  const [soTrangQuet, setSoTrangQuet] = useState(0)
+  const daiXemRef = useRef(null)
+  // tên gõ sẵn cho từng nhóm trang của lượt đang quét (theo thứ tự nhóm) — gán vào nháp khi lượt xong
+  const [tenTam, setTenTam] = useState([])
+  const tenTamRef = useRef([])
+  const datTenTam = (g, v) => {
+    const ds = [...tenTamRef.current]
+    ds[g] = v
+    tenTamRef.current = ds
+    setTenTam(ds)
+  }
   const daDungRef = useRef(false)
   const [doiTenTm, setDoiTenTm] = useState(null)
   // tên thư mục con đang gõ khi trong thư mục có nháp: nháp đi theo tên mới (đổi tên trên ổ đĩa)
@@ -135,14 +165,17 @@ export default function ManHinhScan() {
   const napTaiLieu = useCallback(async (thuMuc) => {
     if (!thuMuc) {
       setHoanTac(HT_TRONG)
+      setNgoai([])
       return setTaiLieu([])
     }
     try {
       const r = await goiApi(`/api/tai-lieu?thuMuc=${encodeURIComponent(thuMuc)}`)
       setTaiLieu(r.taiLieu)
+      setNgoai(r.ngoai ?? [])
       setHoanTac(r.hoanTac ?? HT_TRONG)
     } catch {
       setTaiLieu([])
+      setNgoai([])
       setHoanTac(HT_TRONG)
     }
   }, [])
@@ -151,6 +184,11 @@ export default function ManHinhScan() {
     async (goc, con) => {
       try {
         const r = await goiApi(`/api/thu-muc?goc=${encodeURIComponent(goc)}&con=${encodeURIComponent(con)}`)
+        if (r.doiTenNgoai) {
+          // ai đó đổi tên thư mục con trong Explorer → server đã ghi tên mới vào cấu hình, ở đây đổi theo
+          setCh((c) => (c && c.thuMucCon === r.doiTenNgoai.tu ? { ...c, thuMucCon: r.doiTenNgoai.den } : c))
+          setThongBao({ text: `Thư mục con vừa được đổi tên bên ngoài: "${r.doiTenNgoai.tu}" → "${r.doiTenNgoai.den}". App đã đổi theo.` })
+        }
         setTt(r)
         await napTaiLieu(r.tonTai ? r.duongDan : '')
       } catch (e) {
@@ -197,7 +235,10 @@ export default function ManHinhScan() {
     // lưu ngay, không chờ debounce: server scan theo cấu hình đã lưu
     await goiApi('/api/cau-hinh', { method: 'PUT', body: ch })
     setTrangThai('Đang quét… (máy đang kéo giấy)')
+    tenTamRef.current = []
+    setTenTam([])
     const r = await goiApi('/api/scan', { method: 'POST', body: { noiVao, lyDo } })
+    const ghiChuTen = !noiVao && r.moi?.length ? await ganTenTam(r) : ''
     if (r.daDung) {
       setThongBao({
         text:
@@ -213,7 +254,8 @@ export default function ManHinhScan() {
       const ten = r.noiVao?.ten ?? r.moi[0]?.ten
       throw new Error(
         `${r.loi}\n\nĐã giữ ${r.soTrang} trang quét được trước khi lỗi trong file nháp "${ten}" (viền xanh). ` +
-          'Không cần quét lại từ đầu: xử lý máy xong, đặt các tờ CHƯA quét vào rồi bấm "📠 Scan tiếp vào file này" ở file đó.',
+          'Không cần quét lại từ đầu: xử lý máy xong, đặt các tờ CHƯA quét vào rồi bấm "📠 Scan tiếp vào file này" ở file đó.' +
+          ghiChuTen,
       )
     }
     if (r.soTrang && r.noiVao) {
@@ -225,10 +267,51 @@ export default function ManHinhScan() {
       await napThuMuc(ch.thuMucGoc, ch.thuMucCon)
       const kieu = r.moi.length === 1 && r.soTrang > 1 ? 'gộp thành 1 file nháp' : `${r.moi.length} file nháp`
       setThongBao({
-        text: `Đã quét ${r.soTrang} trang → ${kieu}${r.cachChia ? ` (${r.cachChia})` : ''}. Sửa xong bấm Lưu để ghi PDF.`,
+        text: `Đã quét ${r.soTrang} trang → ${kieu}${r.cachChia ? ` (${r.cachChia})` : ''}. Sửa xong bấm Lưu để ghi PDF.${ghiChuTen}`,
       })
     }
     return r
+  }
+
+  /**
+   * Gán tên đã gõ trong lúc quét vào các nháp vừa tạo. Ghép theo TRANG ĐẦU của nhóm:
+   * cách chia thật (lúc lượt xong mới biết đủ số trang) có thể khác nhóm tạm —
+   * vd 6 trang với N = 4 thành 3 file 2 trang — thì tên nào không khớp trang đầu được báo lại.
+   */
+  async function ganTenTam(r) {
+    const ten = tenTamRef.current
+    tenTamRef.current = []
+    setTenTam([])
+    if (!ten.some((t) => t?.trim())) return ''
+    const theoTrangDau = new Map()
+    let vt = 0
+    for (const t of r.moi) {
+      theoTrangDau.set(vt, t)
+      vt += t.anh.length
+    }
+    const nhom = nhomTam(r.soTrang, ch)
+    const sot = []
+    let kq = null
+    for (const [g, t] of ten.entries()) {
+      const go = t?.trim()
+      if (!go) continue
+      const tl = nhom[g] && theoTrangDau.get(nhom[g].dau)
+      if (!tl) {
+        sot.push(`"${go}"`)
+        continue
+      }
+      try {
+        kq = await goiApi('/api/tai-lieu', { method: 'POST', body: { thuMuc: r.thuMuc, hanhDong: 'doi-ten', id: tl.id, ten: go } })
+      } catch (e) {
+        sot.push(`"${go}" (${e.message})`)
+      }
+    }
+    if (kq) {
+      setTaiLieu(kq.taiLieu)
+      setNgoai(kq.ngoai ?? [])
+      setHoanTac(kq.hoanTac ?? HT_TRONG)
+    }
+    return sot.length ? `\nChưa gán được tên ${sot.join(', ')} — cách chia file khác lúc đang quét, đặt lại ở file nháp bên dưới.` : ''
   }
 
   /**
@@ -361,16 +444,66 @@ export default function ManHinhScan() {
     }
   }
 
-  // Trong lúc quét: hỏi server mỗi giây xem driver có đang hiện hộp thoại lỗi không
+  // Trong lúc quét: hỏi server mỗi giây xem driver có đang hiện hộp thoại lỗi không,
+  // và máy đã kéo xong những trang nào (hiện ngay, không chờ quét hết khay)
   useEffect(() => {
     if (!dangScan) return
     const t = setInterval(() => {
       goiApi('/api/scan')
-        .then((r) => setHopThoai(r.hopThoai || ''))
+        .then((r) => {
+          setHopThoai(r.hopThoai || '')
+          setSoTrangQuet(r.dang ? r.soTrang || 0 : 0)
+          const ds = r.dang ? (r.xemTruoc ?? []) : []
+          setXemTruoc((cu) => (cu.join('|') === ds.join('|') ? cu : ds))
+        })
         .catch(() => {})
     }, 1000)
-    return () => clearInterval(t)
+    return () => {
+      clearInterval(t)
+      setXemTruoc([])
+      setSoTrangQuet(0)
+    }
   }, [dangScan])
+  // trang mới nhất luôn trong tầm mắt
+  useEffect(() => {
+    const el = daiXemRef.current
+    // đang gõ tên ở một nhóm thì đừng kéo dải ảnh đi chỗ khác
+    if (el && !el.contains(document.activeElement)) el.scrollLeft = el.scrollWidth
+  }, [xemTruoc])
+
+  // Thư mục con bị đổi tên / tạo / xoá bên ngoài app (Explorer, người khác qua mạng):
+  // quay lại cửa sổ app thì nạp lại hẳn; ngoài ra cứ 3 giây hỏi nhẹ, có đổi mới nạp lại.
+  const kiemNgoaiRef = useRef(null)
+  useEffect(() => {
+    kiemNgoaiRef.current = async (hetCa) => {
+      if (!ch || dangScanRef.current || dangLuuRef.current || dangDoiConRef.current || conGo !== null) return
+      if (typeof document !== 'undefined' && document.hidden) return
+      const [g0, c0] = [ch.thuMucGoc, ch.thuMucCon]
+      if (hetCa) return napThuMuc(g0, c0)
+      try {
+        const r = await goiApi(`/api/thu-muc?goc=${encodeURIComponent(g0)}&con=${encodeURIComponent(c0)}`)
+        const doi =
+          r.doiTenNgoai || !tt || r.tonTai !== tt.tonTai || r.soDaLuu !== tt.soDaLuu || r.soNhap !== tt.soNhap || r.soNgoai !== tt.soNgoai
+        if (doi) await napThuMuc(g0, c0)
+        else if (JSON.stringify(r) !== JSON.stringify(tt)) setTt(r)
+      } catch {
+        /* server bận / mất kết nối chốc lát — lần sau hỏi lại */
+      }
+    }
+  })
+  useEffect(() => {
+    const chay = (hetCa) => kiemNgoaiRef.current?.(hetCa)
+    const t = setInterval(() => chay(false), 3000)
+    const khiVe = () => chay(true)
+    const khiHien = () => !document.hidden && chay(true)
+    window.addEventListener('focus', khiVe)
+    document.addEventListener('visibilitychange', khiHien)
+    return () => {
+      clearInterval(t)
+      window.removeEventListener('focus', khiVe)
+      document.removeEventListener('visibilitychange', khiHien)
+    }
+  }, [])
 
   /**
    * Làm mới: xong mọi việc rồi thì về trạng thái ban đầu để làm đợt khác —
@@ -475,6 +608,7 @@ export default function ManHinhScan() {
     try {
       const r = await goiApi('/api/tai-lieu', { method: 'POST', body: { thuMuc: tt.duongDan, ...body } })
       setTaiLieu(r.taiLieu)
+      setNgoai(r.ngoai ?? [])
       setHoanTac(r.hoanTac ?? HT_TRONG)
       if (body.id) setLoiLuu(({ [body.id]: _, ...con }) => con)
       if (body.hanhDong === 'sua-lai') setThongBao({ text: 'Đã đưa về nháp — sửa xong bấm Lưu.' })
@@ -491,6 +625,32 @@ export default function ManHinhScan() {
     }
   }
 
+  /** Đưa file của phần mềm khác vào nháp (tách trang) — rel = một file, không truyền = tất cả. */
+  async function nhapNgoai(rel) {
+    if (dangNhap) return
+    const rels = rel ? [rel] : ngoai.map((f) => f.rel)
+    setDangNhap(rel ?? '*')
+    try {
+      const r = await goiApi('/api/tai-lieu', { method: 'POST', body: { thuMuc: tt.duongDan, hanhDong: 'nhap-ngoai', rels } })
+      setTaiLieu(r.taiLieu)
+      setNgoai(r.ngoai ?? [])
+      setHoanTac(r.hoanTac ?? HT_TRONG)
+      setMoi(new Set(r.nhap?.moi ?? []))
+      const so = r.nhap?.moi?.length ?? 0
+      setThongBao({
+        loi: !!r.nhap?.loi?.length,
+        text:
+          `Đã đưa ${so} file vào nháp (viền xanh) — gộp, tách, xoay, đổi tên như file quét bằng app. ` +
+          'Bấm Lưu thì PDF mới thay chỗ file gốc (Hoàn tác được).' +
+          (r.nhap?.loi?.length ? `\nKhông đưa vào được: ${r.nhap.loi.join('; ')}` : ''),
+      })
+    } catch (e) {
+      setThongBao({ loi: true, text: e.message })
+    } finally {
+      setDangNhap(null)
+    }
+  }
+
   async function luu() {
     if (dangLuuRef.current) return
     dangLuuRef.current = true
@@ -498,6 +658,7 @@ export default function ManHinhScan() {
     try {
       const r = await goiApi('/api/tai-lieu', { method: 'POST', body: { thuMuc: tt.duongDan, hanhDong: 'luu' } })
       setTaiLieu(r.taiLieu)
+      setNgoai(r.ngoai ?? [])
       setHoanTac(r.hoanTac ?? HT_TRONG)
       setLoiLuu({})
       setMoi(new Set())
@@ -924,6 +1085,58 @@ export default function ManHinhScan() {
           )}
         </div>
 
+        {dangScan && (xemTruoc.length > 0 || soTrangQuet > 0) && (
+          <div className="mt-3 rounded-md border border-sky-800/60 bg-sky-950/30 p-2">
+            <div className="mb-1.5 text-xs text-sky-300">
+              Lượt đang quét — máy đã kéo xong <b>{Math.max(soTrangQuet, xemTruoc.length)}</b> trang
+              {xemTruoc.length < soTrangQuet && ' (ảnh đang được ghi ra…)'}.{' '}
+              {dangScanVao
+                ? 'Quét xong sẽ nối vào cuối file nháp.'
+                : 'Gõ tên ngay ở ô trên mỗi nhóm — quét xong lượt này tên tự gán vào file nháp.'}
+            </div>
+            {xemTruoc.length > 0 && (
+              <div ref={daiXemRef} className="flex gap-3 overflow-x-auto pb-1">
+                {nhomTam(xemTruoc.length, ch).map(({ dau, so, du }, g) => (
+                  // nhóm theo chỉ số (không theo id ảnh): NAPS2 xuất xong thì id đổi, ô tên vẫn giữ
+                  <div key={g} className="flex shrink-0 flex-col gap-1.5 rounded-md border border-neutral-700 bg-neutral-900/70 p-1.5">
+                    {!dangScanVao && (
+                      <input
+                        data-ten-tam={g}
+                        className="w-full min-w-40 rounded border border-neutral-700 bg-neutral-950 px-2 py-1 text-sm outline-none focus:border-sky-500"
+                        value={tenTam[g] ?? ''}
+                        onChange={(e) => datTenTam(g, e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key !== 'Enter') return
+                          e.preventDefault()
+                          const ke = document.querySelector(`input[data-ten-tam="${g + 1}"]`)
+                          if (ke) ke.focus()
+                          else e.currentTarget.blur()
+                        }}
+                        placeholder={`Tên file ${g + 1}${du ? '' : ' (đang chờ thêm trang)'}`}
+                        title="Gõ tên ngay trong lúc máy quét — quét xong lượt này, tên tự gán vào file nháp. Enter: sang ô kế."
+                        spellCheck={false}
+                      />
+                    )}
+                    <div className="flex gap-1.5">
+                      {xemTruoc.slice(dau, dau + so).map((id, i) => (
+                        <div key={id} className="relative">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={`/api/scan?anh=${encodeURIComponent(id)}`}
+                            alt={`Trang ${dau + i + 1}`}
+                            className="h-40 w-auto rounded border border-neutral-700 bg-white object-contain"
+                          />
+                          <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1.5 text-xs text-white">{dau + i + 1}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
         {dangScan && hopThoai && (
           <div className="mt-3 rounded-md border border-amber-600/60 bg-amber-950/50 px-3 py-2 text-sm text-amber-200">
             <b>⚠ Máy scan báo:</b> {moTaLoiMay(hopThoai)}
@@ -944,6 +1157,57 @@ export default function ManHinhScan() {
           </p>
         )}
       </section>
+
+      {/* ── file của máy scan / phần mềm hãng: chưa vào nháp ─────────────── */}
+      {ngoai.length > 0 && (
+        <section className="rounded-xl border border-amber-700/50 bg-amber-950/20 p-4">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-medium text-amber-200">
+              File từ máy scan / phần mềm khác — {ngoai.length} file chưa đưa vào nháp
+            </h2>
+            {ngoai.length > 1 && (
+              <button
+                className="rounded-md bg-amber-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-amber-500 disabled:opacity-50"
+                onClick={() => nhapNgoai()}
+                disabled={!!dangNhap}
+              >
+                {dangNhap === '*' ? 'Đang tách trang…' : `Đưa tất cả vào nháp (${ngoai.length})`}
+              </button>
+            )}
+          </div>
+          <p className="mb-2 text-xs text-neutral-400">
+            App tự thấy file PDF / ảnh mới trong thư mục con (kể cả thư mục con của con). Đưa vào nháp là tách thành từng trang để
+            gộp, tách, xoay, đổi tên — file gốc giữ nguyên cho tới khi bấm Lưu.
+          </p>
+          <div className="space-y-1">
+            {ngoai.map((f) => (
+              <div key={f.rel} className="flex flex-wrap items-center gap-2 rounded-md bg-neutral-900/70 px-3 py-1.5 text-sm">
+                <span className="min-w-0 flex-1 truncate font-mono text-neutral-200" title={f.rel}>
+                  {f.rel}
+                </span>
+                <span className="text-xs text-neutral-500">
+                  {(f.kichThuoc / 1024 / 1024).toFixed(1)} MB · {new Date(f.sua).toLocaleString('vi-VN')}
+                </span>
+                <a
+                  className="rounded px-2 py-1 text-xs text-neutral-300 hover:bg-neutral-800"
+                  href={`/api/tep?thuMuc=${encodeURIComponent(tt.duongDan)}&ngoai=${encodeURIComponent(f.rel)}`}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Xem
+                </a>
+                <button
+                  className="rounded-md border border-amber-700 px-2.5 py-1 text-xs text-amber-200 hover:bg-amber-900/40 disabled:opacity-50"
+                  onClick={() => nhapNgoai(f.rel)}
+                  disabled={!!dangNhap}
+                >
+                  {dangNhap === f.rel ? 'Đang tách trang…' : 'Đưa vào nháp'}
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* ── nháp: sửa thoải mái, chưa ghi file nào ─────────────────────── */}
       <section>

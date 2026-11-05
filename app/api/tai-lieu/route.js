@@ -9,10 +9,12 @@ import {
   doiTen,
   doiThuMuc2,
   doiThuMuc2Chung,
+  dsNgoai,
   gopVaoTruoc,
   hoanTac,
   LoiNguoiDung,
   luuTatCa,
+  nhapNgoai,
   suaLai,
   suaNhap,
   tachTrang,
@@ -27,7 +29,7 @@ export const maxDuration = 900
 
 export const GET = boc(async (req) => {
   const thuMuc = canThuMuc(new URL(req.url).searchParams.get('thuMuc'))
-  return Response.json({ taiLieu: await danhSach(thuMuc), hoanTac: await thongTinHoanTac(thuMuc) })
+  return Response.json({ taiLieu: await danhSach(thuMuc), hoanTac: await thongTinHoanTac(thuMuc), ngoai: await dsNgoai(thuMuc) })
 })
 
 /**
@@ -38,6 +40,7 @@ export const GET = boc(async (req) => {
  *   { hanhDong: 'chuyen-trang', anh, denId, viTri }   denId rỗng = tách ra file mới
  *   { hanhDong: 'xoay', anh: [..] | anh, goc: 90 | -90 | 180 }
  *   { hanhDong: 'gop' | 'tach' | 'xoa' | 'sua-lai', id }
+ *   { hanhDong: 'nhap-ngoai', rels: [..] }          file PDF/ảnh của phần mềm khác → nháp (tách trang)
  *   { hanhDong: 'hoan-tac' | 'lam-lai' }               lùi / tới một bước như Word (Lưu xong thì hết)
  * Ghi ra ổ đĩa:
  *   { hanhDong: 'luu' }                                lưu mọi nháp thành PDF
@@ -49,7 +52,7 @@ export const POST = boc(async (req) => {
   const ch = docCauHinh()
   // hàng đợi danh sách, KHÔNG chờ máy scan: sửa nháp vừa quét ăn ngay cả khi đang quét lượt sau
   return tuanTuDs(async () => {
-    let soDaLuu, hoanTacBuoc
+    let soDaLuu, hoanTacBuoc, nhap
     switch (b.hanhDong) {
       case 'doi-ten':
         await suaNhap(thuMuc, (ds) => doiTen(ds, b.id, b.ten), 'đổi tên')
@@ -78,6 +81,12 @@ export const POST = boc(async (req) => {
       case 'xoa':
         await suaNhap(thuMuc, (ds) => xoa(ds, b.id), 'xoá file')
         break
+      case 'nhap-ngoai': {
+        const rels = [].concat(b.rels ?? [])
+        await suaNhap(thuMuc, async (ds) => (nhap = await nhapNgoai(ds, thuMuc, rels)), `đưa ${rels.length} file ngoài vào nháp`)
+        nhap = { moi: nhap.moi.map((t) => t.id), loi: nhap.loi }
+        break
+      }
       case 'sua-lai':
         await suaNhap(thuMuc, (ds) => suaLai(ds, thuMuc, b.id), 'sửa lại')
         break
@@ -97,6 +106,13 @@ export const POST = boc(async (req) => {
       default:
         throw new LoiNguoiDung('Hành động không hợp lệ.')
     }
-    return Response.json({ taiLieu: await danhSach(thuMuc), hoanTac: await thongTinHoanTac(thuMuc), soDaLuu, hoanTacBuoc })
+    return Response.json({
+      taiLieu: await danhSach(thuMuc),
+      hoanTac: await thongTinHoanTac(thuMuc),
+      ngoai: await dsNgoai(thuMuc),
+      soDaLuu,
+      hoanTacBuoc,
+      nhap,
+    })
   })
 })

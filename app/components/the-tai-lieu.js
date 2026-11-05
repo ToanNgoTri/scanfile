@@ -225,7 +225,7 @@ export function TheNhap({
                 </button>
                 <button
                   className={`${nutTrang} hover:bg-red-600`}
-                  onClick={() => confirm(`Bỏ trang ${k + 1} khỏi "${tl.ten}"?`) && onThaoTac({ hanhDong: 'bo-trang', anh: a })}
+                  onClick={() => onThaoTac({ hanhDong: 'bo-trang', anh: a })}
                   title="Bỏ trang này"
                 >
                   ✕

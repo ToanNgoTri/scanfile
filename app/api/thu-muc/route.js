@@ -2,16 +2,25 @@ import { existsSync } from 'node:fs'
 import { mkdir, rename } from 'node:fs/promises'
 import { boc, docBody, moTrongExplorer } from '@/lib/api'
 import { luuCauHinh } from '@/lib/cau-hinh'
+import { theoDoiThuMucCon } from '@/lib/doi-ten-ngoai'
 import { tuanTu, tuanTuDs } from '@/lib/khoa'
 import { LoiNguoiDung, thongTinThuMuc, thuMucRa } from '@/lib/tai-lieu'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
-/** ?goc=D:\Scan&con=Scan-2026-10-17 → thư mục đó đã có chưa, gốc có những thư mục con nào. */
+/**
+ * ?goc=D:\Scan&con=Scan-2026-10-17 → thư mục đó đã có chưa, gốc có những thư mục con nào.
+ * Thư mục con bị đổi tên bên ngoài app → trả thông tin của tên mới kèm
+ * doiTenNgoai: { tu, den } để giao diện đổi theo.
+ */
 export const GET = boc(async (req) => {
   const u = new URL(req.url)
-  return Response.json(await thongTinThuMuc(u.searchParams.get('goc') ?? '', u.searchParams.get('con') ?? ''))
+  const goc = u.searchParams.get('goc') ?? ''
+  const con = u.searchParams.get('con') ?? ''
+  const den = await tuanTuDs(() => theoDoiThuMucCon(goc, con))
+  const tt = await thongTinThuMuc(goc, den ?? con)
+  return Response.json(den ? { ...tt, doiTenNgoai: { tu: con, den } } : tt)
 })
 
 /**
