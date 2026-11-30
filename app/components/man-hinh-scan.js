@@ -468,7 +468,10 @@ export default function ManHinhScan() {
   useEffect(() => {
     const el = daiXemRef.current
     // đang gõ tên ở một nhóm thì đừng kéo dải ảnh đi chỗ khác
-    if (el && !el.contains(document.activeElement)) el.scrollLeft = el.scrollWidth
+    if (!el || el.contains(document.activeElement)) return
+    const dai = el.querySelectorAll('[data-dai-trang]')
+    const cuoi = dai[dai.length - 1]
+    if (cuoi) cuoi.scrollLeft = cuoi.scrollWidth
   }, [xemTruoc])
 
   // Thư mục con bị đổi tên / tạo / xoá bên ngoài app (Explorer, người khác qua mạng):
@@ -931,6 +934,13 @@ export default function ManHinhScan() {
             className={`${o} w-full font-mono`}
             value={ch.thuMucCap3 ?? ''}
             onChange={sua('thuMucCap3')}
+            onKeyDown={(e) => {
+              // Enter: quét luôn vào thư mục vừa gõ
+              if (e.key !== 'Enter' || dangScan || tt?.loi) return
+              e.preventDefault()
+              e.currentTarget.blur()
+              batDauScan()
+            }}
             list="ds-thu-muc-2"
             placeholder="để trống = lưu ngay trong thư mục con; nhiều cấp thì ngăn bằng \  ví dụ  Ho so A\Nguyen Van A"
             spellCheck={false}
@@ -1095,10 +1105,24 @@ export default function ManHinhScan() {
                 : 'Gõ tên ngay ở ô trên mỗi nhóm — quét xong lượt này tên tự gán vào file nháp.'}
             </div>
             {xemTruoc.length > 0 && (
-              <div ref={daiXemRef} className="flex gap-3 overflow-x-auto pb-1">
+              // mỗi nhóm (= một file nháp sắp có) một hàng, xếp dọc như danh sách nháp khi quét xong
+              <div ref={daiXemRef} className="space-y-2">
                 {nhomTam(xemTruoc.length, ch).map(({ dau, so, du }, g) => (
                   // nhóm theo chỉ số (không theo id ảnh): NAPS2 xuất xong thì id đổi, ô tên vẫn giữ
-                  <div key={g} className="flex shrink-0 flex-col gap-1.5 rounded-md border border-neutral-700 bg-neutral-900/70 p-1.5">
+                  <div key={g} className="flex flex-col gap-1.5 rounded-md border border-neutral-700 bg-neutral-900/70 p-1.5">
+                    <div data-dai-trang className="flex gap-1.5 overflow-x-auto pb-1">
+                      {xemTruoc.slice(dau, dau + so).map((id, i) => (
+                        <div key={id} className="relative shrink-0">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={`/api/scan?anh=${encodeURIComponent(id)}`}
+                            alt={`Trang ${dau + i + 1}`}
+                            className="h-40 w-auto rounded border border-neutral-700 bg-white object-contain"
+                          />
+                          <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1.5 text-xs text-white">{dau + i + 1}</span>
+                        </div>
+                      ))}
+                    </div>
                     {!dangScanVao && (
                       <input
                         data-ten-tam={g}
@@ -1117,19 +1141,6 @@ export default function ManHinhScan() {
                         spellCheck={false}
                       />
                     )}
-                    <div className="flex gap-1.5">
-                      {xemTruoc.slice(dau, dau + so).map((id, i) => (
-                        <div key={id} className="relative">
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={`/api/scan?anh=${encodeURIComponent(id)}`}
-                            alt={`Trang ${dau + i + 1}`}
-                            className="h-40 w-auto rounded border border-neutral-700 bg-white object-contain"
-                          />
-                          <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1.5 text-xs text-white">{dau + i + 1}</span>
-                        </div>
-                      ))}
-                    </div>
                   </div>
                 ))}
               </div>
