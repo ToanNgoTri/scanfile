@@ -11,7 +11,7 @@ const ZOOM_MAX = 8
  *   bấm vào ảnh      phóng ×2.5 đúng chỗ bấm / bấm lại về vừa màn hình
  *   cuộn chuột       phóng to / thu nhỏ quanh con trỏ
  *   kéo              di chuyển khi đang phóng
- *   ← →              trang trước / sau     + −  0   phóng / thu / vừa màn hình     Esc  đóng
+ *   ← →              trang trước / sau     + −  0   phóng / thu / vừa màn hình     Esc / Ctrl+Space  đóng
  *   R / Shift+R      xoay phải / trái 90° (chỉ file nháp — onXoay có mặt)
  */
 export default function XemAnh({ thuMuc, tl, batDau, onDong, onXoay }) {
@@ -27,6 +27,10 @@ export default function XemAnh({ thuMuc, tl, batDau, onDong, onXoay }) {
   const keo = useRef(null)
   const [dangKeo, setDangKeo] = useState(false)
   const n = tl.anh.length
+  const moLuc = useRef(0) // performance.now() lúc mở — so với e.timeStamp
+  useEffect(() => {
+    moLuc.current = performance.now()
+  }, [])
 
   const veVua = useCallback(() => {
     setZ(1)
@@ -67,6 +71,13 @@ export default function XemAnh({ thuMuc, tl, batDau, onDong, onXoay }) {
   useEffect(() => {
     const phim = (e) => {
       if (e.key === 'Escape') onDong()
+      else if ((e.ctrlKey || e.metaKey) && (e.key === ' ' || e.code === 'Space' || e.key === 'Enter')) {
+        // Ctrl+Space mở từ ô tên → bấm lại là đóng. Chính lần bấm vừa mở trình xem cũng
+        // nổi bọt tới window SAU khi listener này được gắn (React chạy effect ngay trong
+        // sự kiện phím) → bỏ qua sự kiện cũ hơn lúc mở, kẻo vừa mở đã đóng.
+        e.preventDefault()
+        if (e.timeStamp > moLuc.current) onDong()
+      }
       else if (e.key === 'ArrowRight') doiTrang(k + 1)
       else if (e.key === 'ArrowLeft') doiTrang(k - 1)
       else if (e.key === '+' || e.key === '=') phongGiua((x) => x * 1.5)

@@ -8,25 +8,42 @@ import { moTaLoiMay } from '@/lib/loi-may'
 const HT_TRONG = { so: 0, moTa: '', soLamLai: 0, moTaLamLai: '' }
 
 /**
- * Tab / Shift+Tab trong vùng nháp: nhảy thẳng tới ô TÊN của file nháp kế tiếp /
- * phía trên (vòng lại khi hết), bôi đen sẵn để gõ đè — khỏi Tab qua hàng chục nút
- * ▲◀▶▼ của từng trang. Rời ô tên = tên được lưu như khi bấm Enter.
- * Đang ở ô cấu hình phía trên hoặc đang xem ảnh to thì Tab chạy như thường.
+ * Tab / Shift+Tab đi vòng: ô "thư mục con của con" → nút Bắt đầu scan (Enter là quét)
+ * → ô TÊN của từng file nháp → nút Lưu → lại ô con của con. Chưa có nháp thì chỉ
+ * nhảy ô con của con → Bắt đầu scan, còn lại Tab như thường. Khỏi Tab qua hàng chục nút ▲◀▶▼ của từng trang;
+ * ô tên được bôi đen sẵn để gõ đè, rời ô = tên được lưu như khi bấm Enter.
+ * Lưu xong (không còn gì được chọn) Tab về ô con của con.
+ * Đang ở các ô cấu hình khác hoặc đang xem ảnh to thì Tab chạy như thường.
  */
 function diOTen(e) {
-  const ds = [...document.querySelectorAll('input[data-o-ten]')]
-  if (!ds.length) return
+  const cap3 = document.querySelector('input[data-o-cap3]')
+  const nutScan = document.querySelector('button[data-nut-scan]:not(:disabled)')
+  const nutLuu = document.querySelector('button[data-nut-luu]:not(:disabled)')
+  const ten = [...document.querySelectorAll('input[data-o-ten]')]
   const el = document.activeElement
+  if (!ten.length) {
+    // chưa có nháp (hoặc vừa Lưu xong): chưa chọn gì → ô con của con; ô con của con → Bắt đầu scan
+    if (e.shiftKey) return
+    const o = !el || el === document.body ? cap3 : el === cap3 ? nutScan : null
+    if (!o) return
+    e.preventDefault()
+    o.focus({ preventScroll: true })
+    if (o.tagName === 'INPUT') o.select()
+    o.scrollIntoView({ block: 'center', behavior: 'smooth' })
+    return
+  }
+  const ds = [cap3, nutScan, ...ten, nutLuu].filter(Boolean)
   if (el?.closest?.('[role="dialog"]')) return
   const the = el?.closest?.('[data-nhap]')
-  if (el && el !== document.body && !the) return
+  const trong = !el || el === document.body
+  if (!trong && !the && !ds.includes(el)) return
   e.preventDefault()
   let i = ds.indexOf(el)
   if (i < 0 && the) i = ds.indexOf(the.querySelector('input[data-o-ten]'))
   const k = i < 0 ? (e.shiftKey ? ds.length - 1 : 0) : (i + (e.shiftKey ? -1 : 1) + ds.length) % ds.length
   const o = ds[k]
   o.focus({ preventScroll: true })
-  o.select()
+  if (o.tagName === 'INPUT') o.select()
   o.scrollIntoView({ block: 'center', behavior: 'smooth' })
 }
 
@@ -761,7 +778,14 @@ export default function ManHinhScan() {
     return () => window.removeEventListener('keydown', phim)
   }, [])
 
-  const dongXem = useCallback(() => setXem(null), [])
+  // mở bằng Ctrl+Space từ ô tên → đóng thì con trỏ về lại ô đó (nếu file còn)
+  const traVeRef = useRef(null)
+  const dongXem = useCallback(() => {
+    setXem(null)
+    const o = traVeRef.current
+    traVeRef.current = null
+    if (o?.isConnected) setTimeout(() => (o.focus({ preventScroll: true }), o.select()), 0)
+  }, [])
   const xoayTrongXem = useCallback((anh, goc) => thaoTacRef.current({ hanhDong: 'xoay', anh, goc }), [])
   const thaoTacRef = useRef(null)
   useEffect(() => {
@@ -931,6 +955,7 @@ export default function ManHinhScan() {
             </span>
           </span>
           <input
+            data-o-cap3
             className={`${o} w-full font-mono`}
             value={ch.thuMucCap3 ?? ''}
             onChange={sua('thuMucCap3')}
@@ -1041,7 +1066,8 @@ export default function ManHinhScan() {
         <div className="mt-4 flex flex-wrap items-center gap-4">
           {!dangScan ? (
             <button
-              className="rounded-lg bg-sky-600 px-6 py-3 text-base font-semibold text-white shadow hover:bg-sky-500 disabled:opacity-50"
+              data-nut-scan
+              className="rounded-lg bg-sky-600 px-6 py-3 text-base font-semibold text-white shadow outline-none hover:bg-sky-500 focus-visible:ring-4 focus-visible:ring-sky-300 disabled:opacity-50"
               onClick={batDauScan}
               disabled={!!tt?.loi}
             >
@@ -1248,7 +1274,11 @@ export default function ManHinhScan() {
           <p className="mb-3 text-xs text-neutral-500">
             Rê chuột vào trang để chuyển: ▲ lên file trên · ◀ ▶ đổi chỗ · ▼ xuống file dưới · ✂ tách ra file mới — hoặc kéo-thả
             trang sang file khác. <b className="text-neutral-300">Tab</b> / <b className="text-neutral-300">Shift+Tab</b>: sang ô
-            tên của file dưới / trên. Chưa có gì được ghi ra ổ đĩa cho tới khi bấm <b className="text-neutral-300">Lưu thành PDF</b>.
+            tên của file dưới / trên (hết file thì tới nút Lưu, Enter là lưu). Trong ô tên:{' '}
+            <b className="text-neutral-300">Ctrl+↑ ↓</b> gộp với file trên / dưới (bấm chiều ngược lại ngay sau đó là tách lại),{' '}
+            <b className="text-neutral-300">Ctrl+← →</b> xoay cả file, <b className="text-neutral-300">Ctrl+Space</b> (hoặc <b className="text-neutral-300">Ctrl+Enter</b>) xem to,{' '}
+            <b className="text-neutral-300">Ctrl+Delete</b> xoá file
+            trái / phải. Chưa có gì được ghi ra ổ đĩa cho tới khi bấm <b className="text-neutral-300">Lưu thành PDF</b>.
           </p>
         )}
         <div className="space-y-3">
@@ -1268,7 +1298,11 @@ export default function ManHinhScan() {
               tm2Tren={capGo}
               coAnh={coAnh}
               onThaoTac={thaoTac}
-              onXemAnh={(k) => setXem({ id: tl.id, k })}
+              onXemAnh={(k, traVe) => {
+                traVeRef.current = traVe ?? null
+                setXem({ id: tl.id, k })
+              }}
+              buocCuoi={hoanTac.moTa}
               dangScan={dangScan}
               dangScanVao={dangScanVao === tl.id}
               onScanTiep={batDauScan}
@@ -1301,7 +1335,8 @@ export default function ManHinhScan() {
               {nutHoanTac}
               {nhap.length > 0 && (
                 <button
-                  className="rounded-lg bg-emerald-600 px-5 py-2.5 font-semibold text-white shadow hover:bg-emerald-500 disabled:opacity-50"
+                  data-nut-luu
+                  className="rounded-lg bg-emerald-600 px-5 py-2.5 font-semibold text-white shadow outline-none hover:bg-emerald-500 focus-visible:ring-4 focus-visible:ring-emerald-300 disabled:opacity-50"
                   onClick={() => {
                     document.activeElement?.blur?.()
                     setTimeout(luu, 150)

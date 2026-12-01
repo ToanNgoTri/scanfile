@@ -73,7 +73,7 @@ export const POST = boc(async (req) => {
         await suaNhap(thuMuc, (ds) => boTrang(ds, b.anh), 'bỏ trang')
         break
       case 'gop':
-        await suaNhap(thuMuc, (ds) => gopVaoTruoc(ds, b.id), 'gộp file')
+        await suaNhap(thuMuc, (ds) => gopVaoTruoc(ds, b.id, ch.tienToTen), 'gộp file')
         break
       case 'tach':
         await suaNhap(thuMuc, (ds) => tachTrang(ds, thuMuc, b.id, ch.tienToTen), 'tách trang')

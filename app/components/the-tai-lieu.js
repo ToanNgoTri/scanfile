@@ -30,7 +30,7 @@ export const chuanThuMuc2 = (s) =>
  * Giá trị đổi từ ngoài (danh sách nạp lại, tự lưu) thì cập nhật theo — trừ lúc
  * đang gõ, kẻo bản đã chuẩn hoá giật mất chữ (vd dấu \ vừa gõ ở cuối).
  */
-function ONhap({ giaTri, onLuu, oRef, onGo, chuan = (x) => x, ...props }) {
+function ONhap({ giaTri, onLuu, oRef, onGo, onPhim, chuan = (x) => x, ...props }) {
   const [v, setV] = useState(giaTri)
   const [goc, setGoc] = useState(giaTri)
   const [dangGo, setDangGo] = useState(false)
@@ -65,6 +65,8 @@ function ONhap({ giaTri, onLuu, oRef, onGo, chuan = (x) => x, ...props }) {
         }
       }}
       onKeyDown={(e) => {
+        onPhim?.(e)
+        if (e.defaultPrevented) return
         if (e.key === 'Enter') e.currentTarget.blur()
         if (e.key === 'Escape') {
           doi(banDau.current)
@@ -84,9 +86,36 @@ function ONhap({ giaTri, onLuu, oRef, onGo, chuan = (x) => x, ...props }) {
 /** Chiều cao thumbnail (px) theo nút Cỡ ảnh. */
 export const CO_ANH = { nho: 144, vua: 224, lon: 320 }
 
+/**
+ * Lần gộp bằng Ctrl+↑/↓ vừa làm: { id: thẻ đang giữ con trỏ, len: gộp lên?, quayVe: id ô tên
+ * để đặt con trỏ khi tách lại }. Mọi thao tác phím khác trong ô tên xoá nó.
+ */
+let gopVua = null
+
+/**
+ * Đặt con trỏ vào ô tên của file `id` và đưa ra GIỮA màn hình — nhưng chờ thẻ `mat`
+ * (file vừa xoá / vừa gộp đi) biến khỏi trang đã. Cuộn ngay khi thẻ cũ còn đó thì
+ * lúc nó biến mất cả danh sách dồn lên, ô vừa chọn bị đẩy lên mép trên.
+ */
+function denOTen(id, mat) {
+  const tim = (x) => x && document.querySelector(`input[data-o-ten][data-id="${CSS.escape(x)}"]`)
+  const batDau = performance.now()
+  const thu = () => {
+    if (mat && tim(mat) && performance.now() - batDau < 2000) return requestAnimationFrame(thu)
+    const o = tim(id)
+    // hoàn tác gộp: thẻ được tách lại có khi chưa kịp vẽ
+    if (!o) return performance.now() - batDau < 2000 && requestAnimationFrame(thu)
+    o.focus({ preventScroll: true })
+    o.select()
+    // thêm 1 khung hình để trình duyệt dàn trang xong rồi mới đo vị trí
+    requestAnimationFrame(() => o.scrollIntoView({ block: 'center', behavior: 'smooth' }))
+  }
+  requestAnimationFrame(thu)
+}
+
 export function TheNhap({
   tl, thuMuc, tenCon, coAnh = 'nho', idTren, idDuoi, laMoi, tuDongChon, loi, goiYThuMuc, tm2TheoTren, tm2Tren,
-  dangScan, dangScanVao, onThaoTac, onXemAnh, onScanTiep,
+  dangScan, dangScanVao, onThaoTac, onXemAnh, onScanTiep, buocCuoi,
 }) {
   const oTen = useRef(null)
   const [loiO, setLoiO] = useState('')
@@ -123,13 +152,71 @@ export function TheNhap({
     oTen.current?.scrollIntoView({ block: 'center', behavior: 'smooth' })
   }, [tuDongChon])
 
+  const hoiXoa = `Bỏ file nháp "${tl.ten}"?${tl.fileDaLuu ? '\nPDF đã lưu trước đó sẽ bị xoá khi bấm Lưu.' : ''}`
   const chuyen = (anh, denId, viTri) => onThaoTac({ hanhDong: 'chuyen-trang', anh, denId, viTri })
   const xoay = (anh, goc) => onThaoTac({ hanhDong: 'xoay', anh, goc })
+
+  // phím trong ô tên: Ctrl+↑ gộp vào file trên · Ctrl+↓ gộp file dưới vào file này · Ctrl+← → xoay cả file.
+  // Mũi tên không kèm Ctrl (hoặc kèm Shift/Alt) chạy như thường (di con trỏ, bôi chữ).
+  // Ctrl+Space: xem to trang đầu của file (ô tên rời ra trước, kẻo phím trong
+  // trình xem — R, + − … — gõ lẫn vào tên; đóng trình xem thì con trỏ về lại ô này).
+  // Vừa gộp xong mà bấm Ctrl+mũi tên NGƯỢC chiều → hoàn tác bước gộp, tách lại như cũ.
+  async function phimOTen(e) {
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return
+    // Ctrl+Enter = dự phòng khi máy có bộ gõ (IME) giữ mất Ctrl+Space
+    if (e.key === ' ' || e.code === 'Space' || e.key === 'Enter') {
+      e.preventDefault()
+      e.stopPropagation() // không cho lần bấm này tới listener "Ctrl+Space = đóng" của trình xem
+      const o = e.currentTarget
+      o.blur()
+      onXemAnh(0, o)
+    } else if (e.key === 'Delete') {
+      // Ctrl+Delete: bỏ ngay cả file nháp này (không hỏi — lỡ tay thì nút Hoàn tác),
+      // con trỏ sang ô tên file dưới / trên, đưa ra giữa màn hình
+      e.preventDefault()
+      if (e.repeat) return
+      gopVua = null
+      if (await onThaoTac({ hanhDong: 'xoa', id: tl.id })) return
+      denOTen(idDuoi ?? idTren, tl.id)
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault()
+      gopVua = null
+      xoay(tl.anh, e.key === 'ArrowLeft' ? -90 : 90)
+    } else if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+      e.preventDefault()
+      if (e.repeat) return // giữ phím thì không gộp dồn cả loạt file
+      const len = e.key === 'ArrowUp'
+
+      const vua = gopVua
+      gopVua = null
+      if (vua && vua.id === tl.id && vua.len !== len && buocCuoi === 'gộp file') {
+        // tách lại: bước Hoàn tác gần nhất chính là lần gộp vừa rồi
+        if (await onThaoTac({ hanhDong: 'hoan-tac' })) return
+        denOTen(vua.quayVe)
+        return
+      }
+
+      if (len ? !idTren : !idDuoi) return
+      // tên đang gõ dở (chưa Enter / rời ô) → lưu trước, để lúc gộp server thấy tên mới
+      const go = e.currentTarget.value
+      if (go.trim() && go !== tl.ten && (await luuO({ hanhDong: 'doi-ten', id: tl.id, ten: go }))) return
+      if (len) {
+        // file này nhập vào file trên → con trỏ sang ô tên file trên
+        if (await onThaoTac({ hanhDong: 'gop', id: tl.id })) return
+        gopVua = { id: idTren, len, quayVe: tl.id }
+        denOTen(idTren, tl.id)
+      } else {
+        if (await onThaoTac({ hanhDong: 'gop', id: idDuoi })) return
+        gopVua = { id: tl.id, len, quayVe: tl.id }
+      }
+    }
+  }
 
   // lỗi (tên có ký tự cấm…) → giữ chữ vừa gõ, tô đỏ để sửa tiếp
   async function luuO(body) {
     const l = await onThaoTac(body, { imLoi: true })
     setLoiO(l ?? '')
+    return l
   }
 
   function tha(e, viTri) {
@@ -250,7 +337,9 @@ export function TheNhap({
             className="min-w-0 flex-1 bg-transparent px-2 py-2 text-base font-medium outline-none"
             aria-label="Tên file PDF"
             data-o-ten
-            title="Tab / Shift+Tab: sang ô tên của file dưới / trên"
+            data-id={tl.id}
+            onPhim={phimOTen}
+            title="Tab / Shift+Tab: sang ô tên file dưới / trên (hết thì tới nút Lưu) · Ctrl+↑ ↓ gộp với file trên / dưới (bấm chiều ngược lại ngay sau đó = tách lại) · Ctrl+← → xoay cả file · Ctrl+Space (hoặc Ctrl+Enter) xem to · Ctrl+Delete xoá file này"
           />
           <span className="pr-3 text-sm text-neutral-500">.pdf</span>
         </div>
@@ -347,7 +436,8 @@ export function TheNhap({
           </button>
           <button
             className={`${nut} text-red-400 hover:bg-red-950/50`}
-            onClick={() => confirm(`Bỏ file nháp "${tl.ten}"?${tl.fileDaLuu ? '\nPDF đã lưu trước đó sẽ bị xoá khi bấm Lưu.' : ''}`) && onThaoTac({ hanhDong: 'xoa', id: tl.id })}
+            onClick={() => confirm(hoiXoa) && onThaoTac({ hanhDong: 'xoa', id: tl.id })}
+            title="Ctrl+Delete khi đang ở ô tên"
           >
             Xoá
           </button>
