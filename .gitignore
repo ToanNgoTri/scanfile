@@ -49,3 +49,4 @@ scripts/out/
 
 # nhật ký quét (máy nào cũng có riêng)
 /nhat-ky-scan.txt*
+/dot 2

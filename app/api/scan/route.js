@@ -63,12 +63,14 @@ export const POST = boc(async (req) => {
         return Response.json({ thuMuc, soTrang: 0, hetGiay: kq.hetGiay, log: kq.log, moi: [] })
       }
       if (body.noiVao) {
-        const t = await tuanTuDs(() => noiLoVao(thuMuc, lo, anh, body.noiVao, kq.dpi))
-        return Response.json({ thuMuc, soTrang: anh.length, moi: [], noiVao: t, log: kq.log, loi })
+        // nháp dở dang + lượt này trọn vẹn → noiLoVao chia lại cả file theo cách gộp
+        const t = await tuanTuDs(() => noiLoVao(thuMuc, lo, anh, body.noiVao, kq.dpi, { loi, ch }))
+        if (t.chia.length) ghiNhatKy(`scan tiếp xong — chia lại nháp dở dang thành ${t.chia.length + 1} file`)
+        return Response.json({ thuMuc, soTrang: anh.length, moi: t.chia, noiVao: t, log: kq.log, loi })
       }
-      // lượt lỗi dở dang: số trang không còn ý nghĩa với quy tắc "đúng N trang thì gộp"
-      // → gộp hết vào 1 nháp, người dùng scan tiếp các tờ còn lại vào đó
-      const chChia = { ...ch, cachGop: loi ? 'gop-ca-lo' : ch.cachGop, dpi: kq.dpi, nguon: kq.nguon ?? ch.nguon }
+      // lượt lỗi dở dang (doDang): "mỗi ảnh 1 PDF" thì chia luôn; quy tắc N trang thì tạm
+      // gộp 1 nháp, scan tiếp các tờ còn lại vào đó xong mới chia lại — xem nhanLoScan
+      const chChia = { ...ch, doDang: !!loi, dpi: kq.dpi, nguon: kq.nguon ?? ch.nguon }
       const cachChia = moTaChia(anh.length, chChia)
       ghiNhatKy('chia PDF:', cachChia, { cachGop: ch.cachGop, soTrangGop: ch.soTrangGop, nguon: chChia.nguon })
       const moi = await tuanTuDs(() => nhanLoScan(thuMuc, lo, anh, chChia))

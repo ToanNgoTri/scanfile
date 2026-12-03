@@ -15,7 +15,7 @@ import { spawn } from 'node:child_process'
 import { cp, mkdir, mkdtemp, readFile, readdir, readlink, rm, stat, writeFile } from 'node:fs/promises'
 import { existsSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const GOC = resolve(fileURLToPath(import.meta.url), '..', '..')
@@ -146,6 +146,38 @@ for (const f of ['package.json', 'cjs/index.js']) {
     }
     break
   }
+}
+
+// tesseract.js (OCR tự nhận mã giấy tờ) nạp worker + wasm bằng đường dẫn động → bộ dò
+// không gom đủ; copy tay cả package và các phụ thuộc. tesseract.js-core chỉ cần bản LSTM
+// (createWorker oem 1), bỏ các bản còn lại cho nhẹ gói (~20 MB).
+{
+  const daChep = new Set()
+  const chep = async (p) => {
+    if (daChep.has(p)) return
+    daChep.add(p)
+    const nguon = join(GOC, 'node_modules', p)
+    if (!existsSync(nguon)) thoat(`✗ Thiếu node_modules/${p} — chạy npm install.`)
+    await rm(join(RA, 'node_modules', p), { recursive: true, force: true })
+    await cp(nguon, join(RA, 'node_modules', p), {
+      ...CHEP,
+      filter: (f) => p !== 'tesseract.js-core' || !/tesseract-core(-simd|-relaxedsimd)?\.(js|wasm|wasm\.js)$/.test(f),
+    })
+    const { dependencies = {} } = JSON.parse(await readFile(join(nguon, 'package.json'), 'utf8'))
+    for (const d of Object.keys(dependencies)) await chep(d)
+  }
+  await chep('tesseract.js')
+  const tess = join(CACHE, 'tessdata', 'vie.traineddata')
+  if (!existsSync(tess)) {
+    console.log('  … tải dữ liệu OCR tiếng Việt (tessdata_fast)')
+    await mkdir(dirname(tess), { recursive: true })
+    const r = await fetch('https://github.com/tesseract-ocr/tessdata_fast/raw/main/vie.traineddata')
+    if (!r.ok) thoat(`✗ Không tải được vie.traineddata (${r.status})`)
+    await writeFile(tess, Buffer.from(await r.arrayBuffer()))
+  }
+  await mkdir(join(RA, 'tools', 'tessdata'), { recursive: true })
+  await cp(tess, join(RA, 'tools', 'tessdata', 'vie.traineddata'))
+  console.log(`  ✓ tesseract.js (${daChep.size} package) + tools\\tessdata\\vie.traineddata`)
 }
 
 // Turbopack gặp fs/spawn với đường dẫn động là gom CẢ project vào standalone

@@ -40,6 +40,8 @@ Giữ cửa sổ đen mở trong lúc dùng; đóng nó là tắt app.
 - **Nguồn giấy**: *Tự động* (mặc định) — có giấy ở khay nạp thì quét 2 mặt qua khay nạp; khay nạp
   trống thì quét tờ đặt trên **mặt kính** (dưới nắp). *Khay nạp — 2 mặt*: 2 tờ cho ra 4 ảnh.
   *Mặt kính*: luôn quét mặt kính, mỗi lần 1 tờ (không dùng được với Scan liên tục).
+- **Khổ giấy**: mặc định **A4**. Bản trước 12/2026 không đặt khổ nên máy quét theo Letter (thấp hơn A4
+  ~1,8 cm) → **mất phần cuối trang** (chú thích, chữ ký sát mép). Hồ sơ đã quét bằng bản cũ nên kiểm lại.
 
 ## 5. Quét
 
@@ -88,7 +90,22 @@ Góc trên màn hình có chữ **bản …** = lúc đóng gói bản đang ch�
 **Tên file** (dòng ✎): file vừa quét được chọn sẵn ô tên — gõ luôn, **Enter**. Không cần gõ `.pdf`.
 **Tab** sang ô tên của file kế tiếp (đã bôi đen sẵn, gõ đè luôn), **Shift+Tab** lên file trên — tên vừa gõ
 được lưu ngay khi rời ô.
-Tên trùng hoặc có ký tự `\ / : * ? " < > |` báo đỏ ngay.
+Tên có ký tự `\ / : * ? " < > |` báo đỏ ngay. Tên trùng file khác (cùng thư mục) thì app tự thêm
+` 2`, ` 3`… (gõ `DC02 HUONG` lần hai thành `DC02 HUONG 2`).
+
+**Đặt tên nhanh theo mã giấy tờ**:
+- **Phím số 1…9, 0** trong ô tên (khi ô còn tên mặc định `scan-NNNN` hoặc đang bôi đen cả ô) ra ngay
+  mã kèm dấu cách, ví dụ phím **1** → `DC01 ` — gõ tiếp tên người, không cần Space. Bấm phím số khác
+  ngay sau đó thì đổi mã. Số gõ sau tên người (`HK02 TRI 2`) vẫn là số bình thường. Danh sách mã sửa ở
+  bảng **Mã nhanh** phần cấu hình: mỗi phím 1 ô (`1 → DC01`, `2 → HK02`…), gõ mã mới đè vào (có gợi ý
+  các mã hay dùng), để trống = phím đó gõ số như thường, ô viền vàng = mã trùng phím khác,
+  **↺ Khôi phục mặc định** trả về bộ ban đầu. Đang ở ô
+  tên thì dưới ô có hàng nút mã, bấm chuột cũng được.
+- **Tự nhận mã** (🔍): app đọc 1/3 trên của trang đầu (chữ "Mẫu HK02…" hoặc tiêu đề như "Phiếu thu
+  thập thông tin dân cư") và **điền sẵn** `DC01 ` khi chọn ô tên — chỉ cần gõ tên người. Đoán sai thì
+  bấm phím số đúng mã (hoặc Esc trả lại tên cũ). Đi qua ô bằng Tab mà không sửa = nhận mã đó.
+  Giấy viết tay, CMND, bảng kê… thường không đoán được → gõ như cũ. Tắt ở ô **Tự nhận mã giấy tờ**.
+- Gõ `DC01 ` rồi vài chữ cái → ô tên gợi ý các tên người đã có trong thư mục (`DC01 ANH`, `DC01 DAO`…).
 
 **Thư mục con của con** (dòng 📁, ngay dưới tên): PDF sẽ lưu vào thư mục này bên trong thư mục con.
 Để trống = lưu thẳng trong thư mục con. Nhiều cấp thì ngăn bằng `\`, ví dụ `Ho so A\Nguyen Van A`.

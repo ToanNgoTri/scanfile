@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import { laTenMacDinh, phimCua, tachTen, viTriPhim } from '@/lib/ma-ten'
 import AnhXoay from './anh-xoay'
 
 export function urlAnh(thuMuc, a) {
@@ -30,7 +31,15 @@ export const chuanThuMuc2 = (s) =>
  * Giá trị đổi từ ngoài (danh sách nạp lại, tự lưu) thì cập nhật theo — trừ lúc
  * đang gõ, kẻo bản đã chuẩn hoá giật mất chữ (vd dấu \ vừa gõ ở cuối).
  */
-function ONhap({ giaTri, onLuu, oRef, onGo, onPhim, chuan = (x) => x, ...props }) {
+/*
+ * Thêm cho ô tên file:
+ *   datSan    — chữ điền sẵn khi ô còn tên mặc định (vd "DC01 " app tự nhận ra), con trỏ
+ *               đặt cuối để gõ tiếp tên người. Tới muộn (OCR xong khi ô đang chọn, chưa gõ gì) cũng điền.
+ *   laMacDinh — (ten) => true nếu là tên app tự đặt (scan-0001)
+ *   thayPhim  — (phím, giá trị, đầu chọn, cuối chọn) => chuỗi thay cả ô | null (phím chạy như thường)
+ *   apiRef    — nhận { dat(chuỗi) } để nút bên ngoài điền vào ô
+ */
+function ONhap({ giaTri, onLuu, oRef, onGo, onPhim, chuan = (x) => x, datSan, laMacDinh, thayPhim, apiRef, ...props }) {
   const [v, setV] = useState(giaTri)
   const [goc, setGoc] = useState(giaTri)
   const [dangGo, setDangGo] = useState(false)
@@ -45,13 +54,45 @@ function ONhap({ giaTri, onLuu, oRef, onGo, onPhim, chuan = (x) => x, ...props }
     setV(x)
     onGo?.(x)
   }
+  // con trỏ về cuối — chờ 1 khung hình vì nơi gọi focus() hay select() cả ô ngay sau đó
+  const veCuoi = () =>
+    requestAnimationFrame(() => {
+      const o = r.current
+      if (o && document.activeElement === o) o.setSelectionRange(o.value.length, o.value.length)
+    })
+  const dienSan = (o) => !!datSan && !!o && o.value === giaTri && !!laMacDinh?.(giaTri)
+  useEffect(() => {
+    if (!apiRef) return
+    apiRef.current = {
+      dat(x) {
+        doi(x)
+        r.current?.focus()
+        veCuoi()
+      },
+    }
+  })
+  // gợi ý tới khi ô ĐANG chọn mà người dùng chưa gõ gì → điền luôn
+  useEffect(() => {
+    const id = requestAnimationFrame(() => {
+      const o = r.current
+      if (document.activeElement !== o || !dienSan(o)) return
+      doi(datSan)
+      veCuoi()
+    })
+    return () => cancelAnimationFrame(id)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [datSan])
   return (
     <input
       ref={r}
       value={v}
-      onFocus={() => {
+      onFocus={(e) => {
         banDau.current = giaTri
         setDangGo(true)
+        if (dienSan(e.currentTarget)) {
+          doi(datSan)
+          veCuoi()
+        }
       }}
       onChange={(e) => doi(e.target.value)}
       onBlur={() => {
@@ -67,6 +108,16 @@ function ONhap({ giaTri, onLuu, oRef, onGo, onPhim, chuan = (x) => x, ...props }
       onKeyDown={(e) => {
         onPhim?.(e)
         if (e.defaultPrevented) return
+        if (thayPhim && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing) {
+          const o = e.currentTarget
+          const x = thayPhim(e.key, o.value, o.selectionStart, o.selectionEnd)
+          if (x != null) {
+            e.preventDefault()
+            doi(x)
+            veCuoi()
+            return
+          }
+        }
         if (e.key === 'Enter') e.currentTarget.blur()
         if (e.key === 'Escape') {
           doi(banDau.current)
@@ -113,13 +164,64 @@ function denOTen(id, mat) {
   requestAnimationFrame(thu)
 }
 
+/**
+ * Mã app tự đọc được ở trang đầu (OCR) theo ảnh — nhớ cả phiên để không đọc lại.
+ * Giá trị: Promise<string|null>.
+ */
+const maDaDoc = new Map()
+function docMa(thuMuc, anh) {
+  const k = `${thuMuc}|${anh}`
+  if (!maDaDoc.has(k)) {
+    const p = fetch(`/api/nhan-dang?thuMuc=${encodeURIComponent(thuMuc)}&anh=${encodeURIComponent(anh)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((r) => r?.ma ?? null)
+      .catch(() => {
+        maDaDoc.delete(k) // lỗi mạng / server bận → lần sau thử lại
+        return null
+      })
+    maDaDoc.set(k, p)
+  }
+  return maDaDoc.get(k)
+}
+
 export function TheNhap({
   tl, thuMuc, tenCon, coAnh = 'nho', idTren, idDuoi, laMoi, tuDongChon, loi, goiYThuMuc, tm2TheoTren, tm2Tren,
   dangScan, dangScanVao, onThaoTac, onXemAnh, onScanTiep, buocCuoi,
+  maNhanh = [], tienTo = 'scan', nguoi = [], nhanDang = false,
 }) {
   const oTen = useRef(null)
+  const apiTen = useRef(null)
   const [loiO, setLoiO] = useState('')
   const [keoVao, setKeoVao] = useState(null) // vị trí sẽ chèn khi thả: 0..n
+
+  // ── đặt tên nhanh ──
+  const macDinh = (x) => laTenMacDinh(x, tienTo)
+  const tenMacDinh = macDinh(tl.ten)
+  // mã đọc được ở trang đầu — chỉ đọc khi file còn tên mặc định và trang đầu chưa xoay
+  const anhDau = tl.anh[0]
+  const doc = nhanDang && tenMacDinh && !!anhDau && !(tl.xoay?.[anhDau] ?? 0)
+  const [maDoc, setMaDoc] = useState({ anh: null, ma: null })
+  useEffect(() => {
+    if (!doc) return
+    let bo = false
+    docMa(thuMuc, anhDau).then((ma) => !bo && setMaDoc({ anh: anhDau, ma }))
+    return () => {
+      bo = true
+    }
+  }, [doc, thuMuc, anhDau])
+  const maGoiY = doc && maDoc.anh === anhDau ? maDoc.ma : null
+  // phím số 1…9, 0 → "<mã> " khi ô còn trống / đang bôi cả ô / còn tên mặc định / chỉ có "<mã> "
+  const thayPhim = (k, v, a, b) => {
+    const i = viTriPhim(k)
+    if (i < 0 || !maNhanh[i]) return null
+    const caO = a === 0 && b === v.length
+    const chiMa = a === v.length && [...maNhanh, maGoiY].some((m) => m && v.toUpperCase() === `${m.toUpperCase()} `)
+    return caO || !v.trim() || macDinh(v) || chiMa ? `${maNhanh[i]} ` : null
+  }
+  // gợi ý tên người đã gặp trong thư mục, ghép sau mã đang gõ: "DC01 " → DC01 ANH, DC01 DAO…
+  const [tenGo, setTenGo] = useState(null)
+  const maDangGo = tenGo ? (tachTen(tenGo, maNhanh)?.ma ?? tenGo.match(/^(\S+) /)?.[1]) : null
+  const [chonTen, setChonTen] = useState(false)
 
   // thư mục con của con đang gõ dở: đường dẫn + nút chọn nhanh đổi theo từng chữ,
   // và tự lưu vào nháp sau khi ngừng gõ chốc lát (không cần Enter / rời ô)
@@ -326,23 +428,67 @@ export function TheNhap({
 
       {/* ── tên + thư mục ─────────────────────────────────────────────── */}
       <div className="grid gap-2">
-        <div className="flex items-center rounded-md border border-neutral-700 bg-neutral-950 focus-within:border-sky-500">
+        <div
+          className="flex items-center rounded-md border border-neutral-700 bg-neutral-950 focus-within:border-sky-500"
+          onFocus={() => setChonTen(true)}
+          onBlur={() => setChonTen(false)}
+        >
           <span className="w-8 shrink-0 pl-3 text-neutral-500" aria-hidden>
             ✎
           </span>
           <ONhap
             oRef={oTen}
+            apiRef={apiTen}
             giaTri={tl.ten}
             onLuu={(v) => luuO({ hanhDong: 'doi-ten', id: tl.id, ten: v })}
+            onGo={setTenGo}
+            datSan={maGoiY ? `${maGoiY} ` : null}
+            laMacDinh={macDinh}
+            thayPhim={thayPhim}
+            list={maDangGo && nguoi.length ? `ds-nguoi-${tl.id}` : undefined}
+            autoComplete="off"
             className="min-w-0 flex-1 bg-transparent px-2 py-2 text-base font-medium outline-none"
             aria-label="Tên file PDF"
             data-o-ten
             data-id={tl.id}
             onPhim={phimOTen}
-            title="Tab / Shift+Tab: sang ô tên file dưới / trên (hết thì tới nút Lưu) · Ctrl+↑ ↓ gộp với file trên / dưới (bấm chiều ngược lại ngay sau đó = tách lại) · Ctrl+← → xoay cả file · Ctrl+Space (hoặc Ctrl+Enter) xem to · Ctrl+Delete xoá file này"
+            title="Phím 1…9, 0 (khi ô còn tên mặc định / đang bôi cả ô): điền mã giấy tờ rồi gõ tiếp tên người · Tab / Shift+Tab: sang ô tên file dưới / trên (hết thì tới nút Lưu) · Ctrl+↑ ↓ gộp với file trên / dưới (bấm chiều ngược lại ngay sau đó = tách lại) · Ctrl+← → xoay cả file · Ctrl+Space (hoặc Ctrl+Enter) xem to · Ctrl+Delete xoá file này"
           />
+          {maDangGo && nguoi.length > 0 && (
+            <datalist id={`ds-nguoi-${tl.id}`}>
+              {nguoi.map((p) => (
+                <option key={p} value={`${maDangGo} ${p}`} />
+              ))}
+            </datalist>
+          )}
           <span className="pr-3 text-sm text-neutral-500">.pdf</span>
         </div>
+        {(chonTen || (tenMacDinh && maGoiY)) && (maNhanh.some(Boolean) || maGoiY) && (
+          <div className="-mt-1 flex flex-wrap items-center gap-1 pl-8 text-[11px]" aria-label="Mã giấy tờ — bấm hoặc gõ phím số">
+            {maGoiY && (
+              <button
+                className="rounded bg-emerald-900/50 px-1.5 py-0.5 font-mono text-emerald-200 hover:bg-emerald-800/60"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => apiTen.current?.dat(`${maGoiY} `)}
+                title="App tự đọc được từ đầu trang 1 (mã in trên mẫu / tiêu đề). Ô tên còn mặc định thì chọn ô là tự điền."
+              >
+                🔍 {maGoiY}
+              </button>
+            )}
+            {chonTen &&
+              maNhanh.map((m, i) => m && (
+                <button
+                  key={i}
+                  className="rounded px-1.5 py-0.5 font-mono text-sky-400 hover:bg-neutral-800"
+                  onMouseDown={(e) => e.preventDefault()} // giữ con trỏ trong ô tên
+                  onClick={() => apiTen.current?.dat(`${m} `)}
+                  title={`Phím ${phimCua(i)}`}
+                >
+                  <span className="text-neutral-500">{phimCua(i)}</span> {m}
+                </button>
+              ))}
+          </div>
+        )}
         <div className="flex items-center rounded-md border border-neutral-800 bg-neutral-950/60 text-sm focus-within:border-sky-500">
           <span className="w-8 shrink-0 pl-3 text-neutral-500" aria-hidden>
             📁
@@ -410,10 +556,27 @@ export function TheNhap({
           ) : (
             <span className="text-neutral-500">
               {n} trang · nháp{laMoi && <span className="ml-2 text-sky-400">● vừa quét</span>}
+              {tl.doDang && (
+                <span
+                  className="ml-2 text-amber-400"
+                  title="Lượt quét bị lỗi giữa chừng nên các trang đang tạm gộp. Scan tiếp vào file này xong sẽ tự chia theo cách gộp đang chọn."
+                >
+                  ⚠ dở dang — scan tiếp xong sẽ tự chia
+                </span>
+              )}
             </span>
           )}
         </p>
         <div className="flex flex-wrap gap-1">
+          {tl.doDang && n > 1 && (
+            <button
+              className={`${nut} text-amber-300`}
+              onClick={() => onThaoTac({ hanhDong: 'chia-lai', id: tl.id })}
+              title="Không scan tiếp nữa: chia ngay các trang này theo cách gộp đang chọn (vd mỗi ảnh 1 file)"
+            >
+              ✂ Chia theo cách gộp
+            </button>
+          )}
           <button
             className={`${nut} ${dangScanVao ? 'text-sky-300' : ''}`}
             disabled={dangScan}

@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { dsMaNhanh, dsNguoi, ghepMaNhanh, MA_GOI_Y, MA_NHANH_MAC_DINH, phimCua } from '@/lib/ma-ten'
 import { chuanThuMuc2, CO_ANH, DongDaLuu, TheNhap } from './the-tai-lieu'
 import XemAnh from './xem-anh'
 import { moTaLoiMay } from '@/lib/loi-may'
@@ -269,16 +270,29 @@ export default function ManHinhScan() {
       setMoi(new Set(r.noiVao ? [r.noiVao.id] : r.moi.map((t) => t.id)))
       await napThuMuc(ch.thuMucGoc, ch.thuMucCon)
       const ten = r.noiVao?.ten ?? r.moi[0]?.ten
+      // "mỗi ảnh 1 PDF" / "mỗi lần scan 1 PDF": server đã chia như thường → quét tiếp lượt mới là xong.
+      // Quy tắc N trang: tạm gộp 1 nháp dở dang → scan tiếp vào đó, xong sẽ tự chia lại.
+      const daChia = !r.noiVao && !r.moi.some((t) => t.doDang)
       throw new Error(
-        `${r.loi}\n\nĐã giữ ${r.soTrang} trang quét được trước khi lỗi trong file nháp "${ten}" (viền xanh). ` +
-          'Không cần quét lại từ đầu: xử lý máy xong, đặt các tờ CHƯA quét vào rồi bấm "📠 Scan tiếp vào file này" ở file đó.' +
+        `${r.loi}\n\n` +
+          (daChia
+            ? `Đã giữ ${r.soTrang} trang quét được trước khi lỗi thành ${r.moi.length} file nháp (viền xanh), chia như thường. ` +
+              'Không cần quét lại từ đầu: xử lý máy xong, đặt các tờ CHƯA quét vào rồi bấm Bắt đầu scan.'
+            : `Đã tạm giữ ${r.soTrang} trang quét được trước khi lỗi trong file nháp "${ten}" (viền xanh). ` +
+              'Không cần quét lại từ đầu: xử lý máy xong, đặt các tờ CHƯA quét vào rồi bấm "📠 Scan tiếp vào file này" ở file đó — ' +
+              'quét xong app tự chia cả file theo cách gộp. Không quét tiếp thì bấm "✂ Chia theo cách gộp".') +
           ghiChuTen,
       )
     }
     if (r.soTrang && r.noiVao) {
-      setMoi(new Set([r.noiVao.id]))
+      const chia = r.noiVao.chia ?? []
+      setMoi(new Set([r.noiVao.id, ...chia.map((t) => t.id)]))
       await napThuMuc(ch.thuMucGoc, ch.thuMucCon)
-      setThongBao({ text: `Đã scan tiếp ${r.soTrang} trang vào cuối "${r.noiVao.ten}".` })
+      setThongBao({
+        text: chia.length
+          ? `Đã scan tiếp ${r.soTrang} trang vào "${r.noiVao.ten}" rồi chia cả file theo cách gộp → ${chia.length + 1} file nháp.`
+          : `Đã scan tiếp ${r.soTrang} trang vào cuối "${r.noiVao.ten}".`,
+      })
     } else if (r.soTrang) {
       setMoi(new Set(r.moi.map((t) => t.id)))
       await napThuMuc(ch.thuMucGoc, ch.thuMucCon)
@@ -821,6 +835,9 @@ export default function ManHinhScan() {
   const trangNhap = nhap.reduce((s, t) => s + t.anh.length, 0)
   const trung = timTrung(taiLieu)
   const tlXem = xem && taiLieu.find((t) => t.id === xem.id)
+  const maNhanh = dsMaNhanh(ch?.maNhanh)
+  // tên người đã gặp trong thư mục, file mới nhất trước — gợi ý khi gõ "<mã> " ở file khác
+  const nguoi = dsNguoi([...taiLieu].reverse().map((t) => t.ten), maNhanh)
   const goiYThuMuc = [...new Set([...(tt?.thuMuc2 ?? []), ...taiLieu.map((t) => t.thuMuc2).filter(Boolean)])].sort()
   const o ='rounded-md border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm outline-none focus:border-sky-500'
 
@@ -1037,6 +1054,13 @@ export default function ManHinhScan() {
               <option value="bw">Đen trắng</option>
             </select>
           </Truong>
+          <Truong nhan="Khổ giấy">
+            <select className={o} value={ch.khoGiay ?? 'a4'} onChange={sua('khoGiay')} disabled={dangScan}>
+              <option value="a4">A4 (210×297 mm)</option>
+              <option value="letter">Letter (216×279 mm — cắt mép dưới tờ A4)</option>
+              <option value="legal">Legal (216×356 mm)</option>
+            </select>
+          </Truong>
           <Truong nhan="Gộp PDF">
             <div className="flex items-center gap-2">
               <select className={`${o} min-w-0 flex-1`} value={ch.cachGop} onChange={sua('cachGop')} disabled={dangScan}>
@@ -1060,6 +1084,13 @@ export default function ManHinhScan() {
                 />
               )}
             </div>
+          </Truong>
+          <BangMaNhanh giaTri={ch.maNhanh ?? ''} onDoi={(s) => setCh((c) => ({ ...c, maNhanh: s }))} />
+          <Truong nhan="Tự nhận mã giấy tờ">
+            <select className={o} value={ch.nhanDang ?? 'bat'} onChange={sua('nhanDang')}>
+              <option value="bat">Bật — đọc mã / tiêu đề đầu trang 1, điền sẵn tên</option>
+              <option value="tat">Tắt</option>
+            </select>
           </Truong>
         </div>
 
@@ -1297,6 +1328,10 @@ export default function ManHinhScan() {
               tm2TheoTren={capCu !== null && chuanThuMuc2(tl.thuMuc2) === capCu ? capGo : null}
               tm2Tren={capGo}
               coAnh={coAnh}
+              maNhanh={maNhanh}
+              tienTo={ch.tienToTen}
+              nguoi={nguoi}
+              nhanDang={ch.nhanDang !== 'tat'}
               onThaoTac={thaoTac}
               onXemAnh={(k, traVe) => {
                 traVeRef.current = traVe ?? null
@@ -1395,6 +1430,74 @@ function timTrung(ds) {
     for (const t of nhom) if (t.trangThai === 'nhap') ra[t.id] = `Trùng tên với "${nhom.find((x) => x !== t).ten}.pdf" trong cùng thư mục.`
   }
   return ra
+}
+
+/**
+ * Bảng chỉnh phím số → mã giấy tờ (ô tên file: bấm phím ra "<mã> "). Mỗi phím 1 ô,
+ * để trống = phím đó gõ số như thường. Lưu thành chuỗi "DC01, HK02, …" trong cấu hình.
+ */
+function BangMaNhanh({ giaTri, onDoi }) {
+  const ds = dsMaNhanh(giaTri, { tho: true })
+  const doi = (i, v) => {
+    const moi = [...ds]
+    moi[i] = v.toUpperCase().replace(/,/g, ' ')
+    onDoi(ghepMaNhanh(moi))
+  }
+  const dem = new Map()
+  for (const m of ds) if (m.trim()) dem.set(m.trim(), (dem.get(m.trim()) ?? 0) + 1)
+  const macDinh = ghepMaNhanh(dsMaNhanh(MA_NHANH_MAC_DINH))
+  return (
+    <div className="sm:col-span-2 lg:col-span-3">
+      <div className="mb-1 flex flex-wrap items-baseline justify-between gap-2">
+        <span className="text-xs font-medium uppercase tracking-wide text-neutral-400">Mã nhanh — phím số trong ô tên file</span>
+        <button
+          type="button"
+          className="rounded px-2 py-0.5 text-xs text-sky-400 hover:bg-neutral-800 disabled:opacity-40"
+          disabled={ghepMaNhanh(ds) === macDinh}
+          onClick={() => onDoi(macDinh)}
+          title={`Mặc định: ${macDinh}`}
+        >
+          ↺ Khôi phục mặc định
+        </button>
+      </div>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+        {ds.map((m, i) => {
+          const trung = m.trim() && dem.get(m.trim()) > 1
+          return (
+            <label
+              key={i}
+              className={`flex items-center rounded-md border bg-neutral-950 focus-within:border-sky-500 ${
+                trung ? 'border-amber-600/70' : 'border-neutral-700'
+              }`}
+              title={trung ? 'Mã này đã gán cho phím khác' : `Phím ${phimCua(i)} trong ô tên → "${m || '…'} "`}
+            >
+              <kbd className="ml-1.5 flex size-6 shrink-0 items-center justify-center rounded bg-neutral-800 font-mono text-xs text-neutral-200">
+                {phimCua(i)}
+              </kbd>
+              <span className="px-1 text-neutral-600">→</span>
+              <input
+                className="min-w-0 flex-1 bg-transparent py-1.5 pr-2 font-mono text-sm uppercase outline-none placeholder:normal-case placeholder:text-neutral-600"
+                value={m}
+                onChange={(e) => doi(i, e.target.value)}
+                placeholder="(trống)"
+                list="ds-ma-goi-y"
+                spellCheck={false}
+                autoComplete="off"
+              />
+            </label>
+          )
+        })}
+      </div>
+      <datalist id="ds-ma-goi-y">
+        {MA_GOI_Y.filter((x) => !ds.some((m) => m.trim() === x)).map((x) => (
+          <option key={x} value={x} />
+        ))}
+      </datalist>
+      <p className="mt-1 text-xs text-neutral-500">
+        Ô tên còn tên mặc định (hoặc đang bôi cả ô) mà bấm phím số → ra mã kèm dấu cách, gõ tiếp tên người. Để trống = phím đó gõ số như thường.
+      </p>
+    </div>
+  )
 }
 
 function Truong({ nhan, children }) {

@@ -4,6 +4,7 @@ import { docCauHinh } from '@/lib/cau-hinh'
 import { tuanTuDs } from '@/lib/khoa'
 import {
   boTrang,
+  chiaLaiNhap,
   chuyenTrang,
   danhSach,
   doiTen,
@@ -40,6 +41,7 @@ export const GET = boc(async (req) => {
  *   { hanhDong: 'chuyen-trang', anh, denId, viTri }   denId rỗng = tách ra file mới
  *   { hanhDong: 'xoay', anh: [..] | anh, goc: 90 | -90 | 180 }
  *   { hanhDong: 'gop' | 'tach' | 'xoa' | 'sua-lai', id }
+ *   { hanhDong: 'chia-lai', id }                     chia nháp theo cách gộp đang chọn (nháp dở dang)
  *   { hanhDong: 'nhap-ngoai', rels: [..] }          file PDF/ảnh của phần mềm khác → nháp (tách trang)
  *   { hanhDong: 'hoan-tac' | 'lam-lai' }               lùi / tới một bước như Word (Lưu xong thì hết)
  * Ghi ra ổ đĩa:
@@ -55,7 +57,7 @@ export const POST = boc(async (req) => {
     let soDaLuu, hoanTacBuoc, nhap
     switch (b.hanhDong) {
       case 'doi-ten':
-        await suaNhap(thuMuc, (ds) => doiTen(ds, b.id, b.ten), 'đổi tên')
+        await suaNhap(thuMuc, (ds) => doiTen(ds, b.id, b.ten, thuMuc), 'đổi tên')
         break
       case 'doi-thu-muc':
         await suaNhap(thuMuc, (ds) => doiThuMuc2(ds, b.id, b.thuMuc2), 'đổi thư mục')
@@ -80,6 +82,9 @@ export const POST = boc(async (req) => {
         break
       case 'xoa':
         await suaNhap(thuMuc, (ds) => xoa(ds, b.id), 'xoá file')
+        break
+      case 'chia-lai':
+        await suaNhap(thuMuc, (ds) => chiaLaiNhap(ds, thuMuc, b.id, ch), 'chia lại theo cách gộp')
         break
       case 'nhap-ngoai': {
         const rels = [].concat(b.rels ?? [])
