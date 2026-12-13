@@ -13,6 +13,7 @@ const ZOOM_MAX = 8
  *   kéo              di chuyển khi đang phóng
  *   ← →              trang trước / sau     + −  0   phóng / thu / vừa màn hình     Esc / Ctrl+Space  đóng
  *   R / Shift+R      xoay phải / trái 90° (chỉ file nháp — onXoay có mặt)
+ *   Ctrl+→ / Ctrl+←  xoay phải / trái 90°, kể cả khi đang phóng to
  */
 export default function XemAnh({ thuMuc, tl, batDau, onDong, onXoay }) {
   const [kChon, setK] = useState(batDau)
@@ -78,6 +79,11 @@ export default function XemAnh({ thuMuc, tl, batDau, onDong, onXoay }) {
         e.preventDefault()
         if (e.timeStamp > moLuc.current) onDong()
       }
+      // Ctrl+← → xoay trang đang xem (như Ctrl+← → trong ô tên), giữ nguyên mức phóng
+      else if ((e.ctrlKey || e.metaKey) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        e.preventDefault()
+        if (onXoay) onXoay(tl.anh[k], e.key === 'ArrowRight' ? 90 : -90)
+      }
       else if (e.key === 'ArrowRight') doiTrang(k + 1)
       else if (e.key === 'ArrowLeft') doiTrang(k - 1)
       else if (e.key === '+' || e.key === '=') phongGiua((x) => x * 1.5)
@@ -126,10 +132,10 @@ export default function XemAnh({ thuMuc, tl, batDau, onDong, onXoay }) {
         </button>
         {onXoay && (
           <>
-            <button className={nut} onClick={() => onXoay(tl.anh[k], -90)} title="Xoay trái 90° (Shift+R)">
+            <button className={nut} onClick={() => onXoay(tl.anh[k], -90)} title="Xoay trái 90° (Ctrl+← hoặc Shift+R)">
               ⟲
             </button>
-            <button className={nut} onClick={() => onXoay(tl.anh[k], 90)} title="Xoay phải 90° (R)">
+            <button className={nut} onClick={() => onXoay(tl.anh[k], 90)} title="Xoay phải 90° (Ctrl+→ hoặc R)">
               ⟳
             </button>
           </>
@@ -195,7 +201,7 @@ export default function XemAnh({ thuMuc, tl, batDau, onDong, onXoay }) {
       </div>
 
       <p className="py-1.5 text-center text-xs text-neutral-500">
-        Bấm vào ảnh để phóng to chỗ đó · cuộn chuột để zoom · kéo để di chuyển · ← → đổi trang · Esc đóng
+        Bấm vào ảnh để phóng to chỗ đó · cuộn chuột để zoom · kéo để di chuyển · ← → đổi trang · Ctrl+← → xoay · Esc đóng
       </p>
     </div>
   )

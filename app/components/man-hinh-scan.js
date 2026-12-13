@@ -1056,7 +1056,8 @@ export default function ManHinhScan() {
           </Truong>
           <Truong nhan="Khổ giấy">
             <select className={o} value={ch.khoGiay ?? 'a4'} onChange={sua('khoGiay')} disabled={dangScan}>
-              <option value="a4">A4 (210×297 mm)</option>
+              <option value="a4">A4 — có lề dư, không mất mép (khuyên dùng)</option>
+              <option value="a4-khit">A4 khít (210×297 mm — tờ lệch dễ mất góc dưới)</option>
               <option value="letter">Letter (216×279 mm — cắt mép dưới tờ A4)</option>
               <option value="legal">Legal (216×356 mm)</option>
             </select>
