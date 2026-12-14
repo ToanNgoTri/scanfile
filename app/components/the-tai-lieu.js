@@ -108,9 +108,9 @@ function ONhap({ giaTri, onLuu, oRef, onGo, onPhim, chuan = (x) => x, datSan, la
       onKeyDown={(e) => {
         onPhim?.(e)
         if (e.defaultPrevented) return
-        if (thayPhim && !e.ctrlKey && !e.altKey && !e.metaKey && !e.nativeEvent.isComposing) {
+        if (thayPhim && !e.ctrlKey && !e.metaKey && !e.nativeEvent.isComposing) {
           const o = e.currentTarget
-          const x = thayPhim(e.key, o.value, o.selectionStart, o.selectionEnd)
+          const x = thayPhim(e, o.value, o.selectionStart, o.selectionEnd)
           if (x != null) {
             e.preventDefault()
             doi(x)
@@ -195,7 +195,9 @@ export function TheNhap({
   const [keoVao, setKeoVao] = useState(null) // vị trí sẽ chèn khi thả: 0..n
 
   // ── đặt tên nhanh ──
-  const macDinh = (x) => laTenMacDinh(x, tienTo)
+  // tên app tự đặt sau khi quét ("DC01" — lib/ten-tu-dong.js) cũng coi như mặc định:
+  // vào ô là có sẵn "DC01 " để gõ tiếp tên người, phím số thay được mã
+  const macDinh = (x) => laTenMacDinh(x, tienTo) || (!!tl.tenTuDong && x === tl.tenTuDong)
   const tenMacDinh = macDinh(tl.ten)
   // mã đọc được ở trang đầu — chỉ đọc khi file còn tên mặc định và trang đầu chưa xoay
   const anhDau = tl.anh[0]
@@ -210,9 +212,9 @@ export function TheNhap({
     }
   }, [doc, thuMuc, anhDau])
   const maGoiY = doc && maDoc.anh === anhDau ? maDoc.ma : null
-  // phím số 1…9, 0 → "<mã> " khi ô còn trống / đang bôi cả ô / còn tên mặc định / chỉ có "<mã> "
-  const thayPhim = (k, v, a, b) => {
-    const i = viTriPhim(k)
+  // phím số 1…9, 0 (giữ Shift / Alt: nhóm 2, 3) → "<mã> " khi ô còn trống / đang bôi cả ô / còn tên mặc định / chỉ có "<mã> "
+  const thayPhim = (e, v, a, b) => {
+    const i = viTriPhim(e)
     if (i < 0 || !maNhanh[i]) return null
     const caO = a === 0 && b === v.length
     const chiMa = a === v.length && [...maNhanh, maGoiY].some((m) => m && v.toUpperCase() === `${m.toUpperCase()} `)
@@ -258,13 +260,15 @@ export function TheNhap({
   const chuyen = (anh, denId, viTri) => onThaoTac({ hanhDong: 'chuyen-trang', anh, denId, viTri })
   const xoay = (anh, goc) => onThaoTac({ hanhDong: 'xoay', anh, goc })
 
-  // phím trong ô tên: Ctrl+↑ gộp vào file trên · Ctrl+↓ gộp file dưới vào file này · Ctrl+← → xoay cả file.
+  // phím trong ô tên (Alt hoặc Ctrl): Alt+↑ gộp vào file trên · Ctrl+↓ gộp file dưới vào file này · Ctrl+← → xoay cả file.
   // Mũi tên không kèm Ctrl (hoặc kèm Shift/Alt) chạy như thường (di con trỏ, bôi chữ).
   // Ctrl+Space: xem to trang đầu của file (ô tên rời ra trước, kẻo phím trong
   // trình xem — R, + − … — gõ lẫn vào tên; đóng trình xem thì con trỏ về lại ô này).
   // Vừa gộp xong mà bấm Ctrl+mũi tên NGƯỢC chiều → hoàn tác bước gộp, tách lại như cũ.
   async function phimOTen(e) {
-    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return
+    // Alt hoặc Ctrl đều được (người dùng 2026-12-13 muốn Alt cho đỡ với tay) — đúng MỘT trong hai,
+    // không kèm Shift. Alt+← → là "lùi / tới trang" của trình duyệt → preventDefault bên dưới chặn.
+    if ((e.ctrlKey || e.metaKey) === e.altKey || e.shiftKey) return
     // Ctrl+Enter = dự phòng khi máy có bộ gõ (IME) giữ mất Ctrl+Space
     if (e.key === ' ' || e.code === 'Space' || e.key === 'Enter') {
       e.preventDefault()
@@ -452,7 +456,7 @@ export function TheNhap({
             data-o-ten
             data-id={tl.id}
             onPhim={phimOTen}
-            title="Phím 1…9, 0 (khi ô còn tên mặc định / đang bôi cả ô): điền mã giấy tờ rồi gõ tiếp tên người · Tab / Shift+Tab: sang ô tên file dưới / trên (hết thì tới nút Lưu) · Ctrl+↑ ↓ gộp với file trên / dưới (bấm chiều ngược lại ngay sau đó = tách lại) · Ctrl+← → xoay cả file · Ctrl+Space (hoặc Ctrl+Enter) xem to · Ctrl+Delete xoá file này"
+            title="Phím 1…9, 0 — và Shift+ / Alt+ số nếu đã gán (khi ô còn tên mặc định / đang bôi cả ô): điền mã giấy tờ rồi gõ tiếp tên người · Tab / Shift+Tab: sang ô tên file dưới / trên (hết thì tới nút Lưu) · Alt+↑ ↓ gộp với file trên / dưới (bấm chiều ngược lại ngay sau đó = tách lại) · Alt+← → xoay cả file · Alt+Enter xem to · Alt+Delete xoá file này (Ctrl thay Alt cũng được)"
           />
           {maDangGo && nguoi.length > 0 && (
             <datalist id={`ds-nguoi-${tl.id}`}>
@@ -484,7 +488,7 @@ export function TheNhap({
                   onClick={() => apiTen.current?.dat(`${m} `)}
                   title={`Phím ${phimCua(i)}`}
                 >
-                  <span className="text-neutral-500">{phimCua(i)}</span> {m}
+                  <span className="text-neutral-500">{phimCua(i, { ngan: true })}</span> {m}
                 </button>
               ))}
           </div>
@@ -600,7 +604,7 @@ export function TheNhap({
           <button
             className={`${nut} text-red-400 hover:bg-red-950/50`}
             onClick={() => confirm(hoiXoa) && onThaoTac({ hanhDong: 'xoa', id: tl.id })}
-            title="Ctrl+Delete khi đang ở ô tên"
+            title="Alt+Delete (hoặc Ctrl+Delete) khi đang ở ô tên"
           >
             Xoá
           </button>

@@ -11,11 +11,11 @@ const ZOOM_MAX = 8
  *   bấm vào ảnh      phóng ×2.5 đúng chỗ bấm / bấm lại về vừa màn hình
  *   cuộn chuột       phóng to / thu nhỏ quanh con trỏ
  *   kéo              di chuyển khi đang phóng
- *   ← →              trang trước / sau     + −  0   phóng / thu / vừa màn hình     Esc / Ctrl+Space  đóng
+ *   ← →              trang trước / sau     + −  0   phóng / thu / vừa màn hình     Esc / Alt+Enter / Ctrl+Space  đóng
  *   R / Shift+R      xoay phải / trái 90° (chỉ file nháp — onXoay có mặt)
- *   Ctrl+→ / Ctrl+←  xoay phải / trái 90°, kể cả khi đang phóng to
+ *   Alt+→ / Alt+←    xoay phải / trái 90° (Ctrl cũng được), kể cả khi đang phóng to
  */
-export default function XemAnh({ thuMuc, tl, batDau, onDong, onXoay }) {
+export default function XemAnh({ thuMuc, tl, batDau, onDong, onXoay, layUrl }) {
   const [kChon, setK] = useState(batDau)
   // trang bị chuyển/bỏ trong lúc đang xem → đừng trỏ ra ngoài danh sách
   const k = Math.min(kChon, tl.anh.length - 1)
@@ -72,15 +72,16 @@ export default function XemAnh({ thuMuc, tl, batDau, onDong, onXoay }) {
   useEffect(() => {
     const phim = (e) => {
       if (e.key === 'Escape') onDong()
-      else if ((e.ctrlKey || e.metaKey) && (e.key === ' ' || e.code === 'Space' || e.key === 'Enter')) {
+      else if ((e.ctrlKey || e.metaKey || e.altKey) && (e.key === ' ' || e.code === 'Space' || e.key === 'Enter')) {
         // Ctrl+Space mở từ ô tên → bấm lại là đóng. Chính lần bấm vừa mở trình xem cũng
         // nổi bọt tới window SAU khi listener này được gắn (React chạy effect ngay trong
         // sự kiện phím) → bỏ qua sự kiện cũ hơn lúc mở, kẻo vừa mở đã đóng.
         e.preventDefault()
         if (e.timeStamp > moLuc.current) onDong()
       }
-      // Ctrl+← → xoay trang đang xem (như Ctrl+← → trong ô tên), giữ nguyên mức phóng
-      else if ((e.ctrlKey || e.metaKey) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      // Alt/Ctrl+← → xoay trang đang xem (như trong ô tên), giữ nguyên mức phóng.
+      // preventDefault luôn: Alt+← → không chặn là trình duyệt lùi / tới trang
+      else if ((e.ctrlKey || e.metaKey || e.altKey) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
         e.preventDefault()
         if (onXoay) onXoay(tl.anh[k], e.key === 'ArrowRight' ? 90 : -90)
       }
@@ -132,10 +133,10 @@ export default function XemAnh({ thuMuc, tl, batDau, onDong, onXoay }) {
         </button>
         {onXoay && (
           <>
-            <button className={nut} onClick={() => onXoay(tl.anh[k], -90)} title="Xoay trái 90° (Ctrl+← hoặc Shift+R)">
+            <button className={nut} onClick={() => onXoay(tl.anh[k], -90)} title="Xoay trái 90° (Alt+← hoặc Shift+R)">
               ⟲
             </button>
-            <button className={nut} onClick={() => onXoay(tl.anh[k], 90)} title="Xoay phải 90° (Ctrl+→ hoặc R)">
+            <button className={nut} onClick={() => onXoay(tl.anh[k], 90)} title="Xoay phải 90° (Alt+→ hoặc R)">
               ⟳
             </button>
           </>
@@ -186,7 +187,8 @@ export default function XemAnh({ thuMuc, tl, batDau, onDong, onXoay }) {
       >
         {/* eslint-disable-next-line @next/next/no-img-element -- ảnh local */}
         <img
-          src={urlAnh(thuMuc, tl.anh[k])}
+          // layUrl: ảnh không nằm trong nháp — vd trang của lượt ĐANG QUÉT (/api/scan?anh=…)
+          src={layUrl ? layUrl(tl.anh[k]) : urlAnh(thuMuc, tl.anh[k])}
           alt={`Trang ${k + 1}`}
           draggable={false}
           onLoad={(e) => setGoc0({ w: e.currentTarget.naturalWidth, h: e.currentTarget.naturalHeight })}
@@ -201,7 +203,7 @@ export default function XemAnh({ thuMuc, tl, batDau, onDong, onXoay }) {
       </div>
 
       <p className="py-1.5 text-center text-xs text-neutral-500">
-        Bấm vào ảnh để phóng to chỗ đó · cuộn chuột để zoom · kéo để di chuyển · ← → đổi trang · Ctrl+← → xoay · Esc đóng
+        Bấm vào ảnh để phóng to chỗ đó · cuộn chuột để zoom · kéo để di chuyển · ← → đổi trang · Alt+← → xoay · Esc đóng
       </p>
     </div>
   )

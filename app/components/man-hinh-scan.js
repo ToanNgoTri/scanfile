@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { dsMaNhanh, dsNguoi, ghepMaNhanh, MA_GOI_Y, MA_NHANH_MAC_DINH, phimCua } from '@/lib/ma-ten'
+import { dsMaNhanh, dsNguoi, ghepMaNhanh, MA_GOI_Y, MA_NHANH_MAC_DINH, NHOM_PHIM, phimCua } from '@/lib/ma-ten'
 import { chuanThuMuc2, CO_ANH, DongDaLuu, TheNhap } from './the-tai-lieu'
 import XemAnh from './xem-anh'
 import { moTaLoiMay } from '@/lib/loi-may'
@@ -109,6 +109,8 @@ export default function ManHinhScan() {
   const [hopThoai, setHopThoai] = useState('')
   // lượt đang quét: các trang máy vừa kéo xong (hiện ngay, chưa chia file) + số tờ đã quét
   const [xemTruoc, setXemTruoc] = useState([])
+  // đang xem to 1 trang của lượt ĐANG QUÉT: chỉ số trang (id ảnh đổi khi NAPS2 xuất xong)
+  const [xemQuet, setXemQuet] = useState(null)
   const [soTrangQuet, setSoTrangQuet] = useState(0)
   const daiXemRef = useRef(null)
   // tên gõ sẵn cho từng nhóm trang của lượt đang quét (theo thứ tự nhóm) — gán vào nháp khi lượt xong
@@ -493,6 +495,7 @@ export default function ManHinhScan() {
       clearInterval(t)
       setXemTruoc([])
       setSoTrangQuet(0)
+      setXemQuet(null) // quét xong: ảnh đã thành nháp, xem to bằng Ctrl+Space như thường
     }
   }, [dangScan])
   // trang mới nhất luôn trong tầm mắt
@@ -517,7 +520,7 @@ export default function ManHinhScan() {
       try {
         const r = await goiApi(`/api/thu-muc?goc=${encodeURIComponent(g0)}&con=${encodeURIComponent(c0)}`)
         const doi =
-          r.doiTenNgoai || !tt || r.tonTai !== tt.tonTai || r.soDaLuu !== tt.soDaLuu || r.soNhap !== tt.soNhap || r.soNgoai !== tt.soNgoai
+          r.doiTenNgoai || !tt || r.tonTai !== tt.tonTai || r.soDaLuu !== tt.soDaLuu || r.soNhap !== tt.soNhap || r.soNgoai !== tt.soNgoai || r.soTuDong !== tt.soTuDong
         if (doi) await napThuMuc(g0, c0)
         else if (JSON.stringify(r) !== JSON.stringify(tt)) setTt(r)
       } catch {
@@ -1170,15 +1173,21 @@ export default function ManHinhScan() {
                   <div key={g} className="flex flex-col gap-1.5 rounded-md border border-neutral-700 bg-neutral-900/70 p-1.5">
                     <div data-dai-trang className="flex gap-1.5 overflow-x-auto pb-1">
                       {xemTruoc.slice(dau, dau + so).map((id, i) => (
-                        <div key={id} className="relative shrink-0">
+                        <button
+                          key={id}
+                          type="button"
+                          className="relative block shrink-0"
+                          onClick={() => setXemQuet(dau + i)}
+                          title={`Trang ${dau + i + 1} — bấm để xem to`}
+                        >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
                             src={`/api/scan?anh=${encodeURIComponent(id)}`}
                             alt={`Trang ${dau + i + 1}`}
-                            className="h-40 w-auto rounded border border-neutral-700 bg-white object-contain"
+                            className="h-40 w-auto rounded border border-neutral-700 bg-white object-contain hover:border-sky-500"
                           />
                           <span className="absolute bottom-1 left-1 rounded bg-black/70 px-1.5 text-xs text-white">{dau + i + 1}</span>
-                        </div>
+                        </button>
                       ))}
                     </div>
                     {!dangScanVao && (
@@ -1307,9 +1316,9 @@ export default function ManHinhScan() {
             Rê chuột vào trang để chuyển: ▲ lên file trên · ◀ ▶ đổi chỗ · ▼ xuống file dưới · ✂ tách ra file mới — hoặc kéo-thả
             trang sang file khác. <b className="text-neutral-300">Tab</b> / <b className="text-neutral-300">Shift+Tab</b>: sang ô
             tên của file dưới / trên (hết file thì tới nút Lưu, Enter là lưu). Trong ô tên:{' '}
-            <b className="text-neutral-300">Ctrl+↑ ↓</b> gộp với file trên / dưới (bấm chiều ngược lại ngay sau đó là tách lại),{' '}
-            <b className="text-neutral-300">Ctrl+← →</b> xoay cả file, <b className="text-neutral-300">Ctrl+Space</b> (hoặc <b className="text-neutral-300">Ctrl+Enter</b>) xem to,{' '}
-            <b className="text-neutral-300">Ctrl+Delete</b> xoá file
+            <b className="text-neutral-300">Alt+↑ ↓</b> gộp với file trên / dưới (bấm chiều ngược lại ngay sau đó là tách lại),{' '}
+            <b className="text-neutral-300">Alt+← →</b> xoay cả file, <b className="text-neutral-300">Alt+Enter</b> xem to,{' '}
+            <b className="text-neutral-300">Alt+Delete</b> xoá file (giữ Ctrl thay Alt cũng được)
             trái / phải. Chưa có gì được ghi ra ổ đĩa cho tới khi bấm <b className="text-neutral-300">Lưu thành PDF</b>.
           </p>
         )}
@@ -1401,6 +1410,17 @@ export default function ManHinhScan() {
         </button>
       )}
 
+      {/* xem to trang của lượt đang quét — trang mới quét xong nối thêm vào ngay (← → đi tới) */}
+      {xemQuet !== null && dangScan && xemTruoc.length > 0 && (
+        <XemAnh
+          thuMuc={tt?.duongDan ?? ''}
+          tl={{ ten: 'Lượt đang quét', anh: xemTruoc, xoay: {} }}
+          batDau={Math.min(xemQuet, xemTruoc.length - 1)}
+          onDong={() => setXemQuet(null)}
+          layUrl={(id) => `/api/scan?anh=${encodeURIComponent(id)}`}
+        />
+      )}
+
       {tlXem && (
         <XemAnh
           thuMuc={tt.duongDan}
@@ -1436,9 +1456,14 @@ function timTrung(ds) {
 /**
  * Bảng chỉnh phím số → mã giấy tờ (ô tên file: bấm phím ra "<mã> "). Mỗi phím 1 ô,
  * để trống = phím đó gõ số như thường. Lưu thành chuỗi "DC01, HK02, …" trong cấu hình.
+ * Nhóm 10 mã mỗi hàng: 1…0, Shift+1…0, Alt+1…0 — nhóm sau chỉ hiện khi đã có mã
+ * hoặc người dùng bấm "+ Thêm 10 mã".
  */
 function BangMaNhanh({ giaTri, onDoi }) {
   const ds = dsMaNhanh(giaTri, { tho: true })
+  const nhomCoMa = NHOM_PHIM.reduce((n, _, g) => (ds.slice(g * 10, g * 10 + 10).some((m) => m.trim()) ? g + 1 : n), 1)
+  const [moThem, setMoThem] = useState(1)
+  const soNhom = Math.max(nhomCoMa, moThem)
   const doi = (i, v) => {
     const moi = [...ds]
     moi[i] = v.toUpperCase().replace(/,/g, ' ')
@@ -1461,8 +1486,12 @@ function BangMaNhanh({ giaTri, onDoi }) {
           ↺ Khôi phục mặc định
         </button>
       </div>
+      {NHOM_PHIM.slice(0, soNhom).map((nh, g) => (
+      <div key={g} className={g ? 'mt-2' : ''}>
+      {g > 0 && <div className="mb-1 text-[11px] text-neutral-500">Giữ <kbd className="rounded bg-neutral-800 px-1 font-mono text-neutral-300">{nh.ten.slice(0, -1)}</kbd> + phím số (hàng số trên bàn phím)</div>}
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-        {ds.map((m, i) => {
+        {ds.slice(g * 10, g * 10 + 10).map((m, j) => {
+          const i = g * 10 + j
           const trung = m.trim() && dem.get(m.trim()) > 1
           return (
             <label
@@ -1472,8 +1501,8 @@ function BangMaNhanh({ giaTri, onDoi }) {
               }`}
               title={trung ? 'Mã này đã gán cho phím khác' : `Phím ${phimCua(i)} trong ô tên → "${m || '…'} "`}
             >
-              <kbd className="ml-1.5 flex size-6 shrink-0 items-center justify-center rounded bg-neutral-800 font-mono text-xs text-neutral-200">
-                {phimCua(i)}
+              <kbd className="ml-1.5 flex h-6 min-w-6 shrink-0 items-center justify-center whitespace-nowrap rounded bg-neutral-800 px-1 font-mono text-xs text-neutral-200">
+                {phimCua(i, { ngan: true })}
               </kbd>
               <span className="px-1 text-neutral-600">→</span>
               <input
@@ -1489,13 +1518,24 @@ function BangMaNhanh({ giaTri, onDoi }) {
           )
         })}
       </div>
+      </div>
+      ))}
+      {soNhom < NHOM_PHIM.length && (
+        <button
+          type="button"
+          className="mt-2 rounded px-2 py-1 text-xs text-sky-400 hover:bg-neutral-800"
+          onClick={() => setMoThem(soNhom + 1)}
+        >
+          + Thêm 10 mã ({NHOM_PHIM[soNhom].ten}1…0)
+        </button>
+      )}
       <datalist id="ds-ma-goi-y">
         {MA_GOI_Y.filter((x) => !ds.some((m) => m.trim() === x)).map((x) => (
           <option key={x} value={x} />
         ))}
       </datalist>
       <p className="mt-1 text-xs text-neutral-500">
-        Ô tên còn tên mặc định (hoặc đang bôi cả ô) mà bấm phím số → ra mã kèm dấu cách, gõ tiếp tên người. Để trống = phím đó gõ số như thường.
+        Ô tên còn tên mặc định (hoặc đang bôi cả ô) mà bấm phím số (hoặc Shift / Alt + số) → ra mã kèm dấu cách, gõ tiếp tên người. Để trống = phím đó gõ như thường.
       </p>
     </div>
   )

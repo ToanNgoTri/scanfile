@@ -5,6 +5,7 @@ import { loDangQuet, tuanTu, tuanTuDs } from '@/lib/khoa'
 import { anhXemTruoc, scan } from '@/lib/may-scan'
 import { dungPhien, LoiDaDung, phien, xongPhien } from '@/lib/may-scan/phien'
 import { ghiNhatKy } from '@/lib/nhat-ky'
+import { datTenTuDong } from '@/lib/ten-tu-dong'
 import { anhTrongLo, kiemConNhap, moTaChia, nhanLoScan, noiLoVao, taoLo, thuMucRa } from '@/lib/tai-lieu'
 
 export const runtime = 'nodejs'
@@ -66,6 +67,7 @@ export const POST = boc(async (req) => {
         // nháp dở dang + lượt này trọn vẹn → noiLoVao chia lại cả file theo cách gộp
         const t = await tuanTuDs(() => noiLoVao(thuMuc, lo, anh, body.noiVao, kq.dpi, { loi, ch }))
         if (t.chia.length) ghiNhatKy(`scan tiếp xong — chia lại nháp dở dang thành ${t.chia.length + 1} file`)
+        datTenTuDong(thuMuc, [body.noiVao, ...t.chia.map((x) => x.id)])
         return Response.json({ thuMuc, soTrang: anh.length, moi: t.chia, noiVao: t, log: kq.log, loi })
       }
       // lượt lỗi dở dang (doDang): "mỗi ảnh 1 PDF" thì chia luôn; quy tắc N trang thì tạm
@@ -74,6 +76,8 @@ export const POST = boc(async (req) => {
       const cachChia = moTaChia(anh.length, chChia)
       ghiNhatKy('chia PDF:', cachChia, { cachGop: ch.cachGop, soTrangGop: ch.soTrangGop, nguon: chChia.nguon })
       const moi = await tuanTuDs(() => nhanLoScan(thuMuc, lo, anh, chChia))
+      // đọc mã trang đầu rồi đặt tên "DC01", "HK02"… — chạy nền, không bắt chờ
+      datTenTuDong(thuMuc, moi.map((x) => x.id))
       return Response.json({ thuMuc, soTrang: anh.length, moi, log: kq.log, loi, cachChia })
     } finally {
       loDangQuet.delete(lo)

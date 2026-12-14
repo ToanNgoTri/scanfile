@@ -99,10 +99,12 @@ Tên có ký tự `\ / : * ? " < > |` báo đỏ ngay. Tên trùng file khác (c
   ngay sau đó thì đổi mã. Số gõ sau tên người (`HK02 TRI 2`) vẫn là số bình thường. Danh sách mã sửa ở
   bảng **Mã nhanh** phần cấu hình: mỗi phím 1 ô (`1 → DC01`, `2 → HK02`…), gõ mã mới đè vào (có gợi ý
   các mã hay dùng), để trống = phím đó gõ số như thường, ô viền vàng = mã trùng phím khác,
-  **↺ Khôi phục mặc định** trả về bộ ban đầu. Đang ở ô
+  **↺ Khôi phục mặc định** trả về bộ ban đầu. Cần hơn 10 mã: bấm **+ Thêm 10 mã** để gán thêm
+  **Shift+1…0** (mã 11–20) và **Alt+1…0** (mã 21–30) — dùng hàng số phía trên bàn phím. Đang ở ô
   tên thì dưới ô có hàng nút mã, bấm chuột cũng được.
 - **Tự nhận mã** (🔍): app đọc 1/3 trên của trang đầu (chữ "Mẫu HK02…" hoặc tiêu đề như "Phiếu thu
-  thập thông tin dân cư") và **điền sẵn** `DC01 ` khi chọn ô tên — chỉ cần gõ tên người. Đoán sai thì
+  thập thông tin dân cư") và **tự đặt tên** file nháp thành `DC01` ngay sau khi quét (trùng thì
+  `DC01 2`); chọn ô tên là có sẵn `DC01 ` — chỉ cần gõ tên người. Đoán sai thì
   bấm phím số đúng mã (hoặc Esc trả lại tên cũ). Đi qua ô bằng Tab mà không sửa = nhận mã đó.
   Giấy viết tay, CMND, bảng kê… thường không đoán được → gõ như cũ. Tắt ở ô **Tự nhận mã giấy tờ**.
 - Gõ `DC01 ` rồi vài chữ cái → ô tên gợi ý các tên người đã có trong thư mục (`DC01 ANH`, `DC01 DAO`…).
